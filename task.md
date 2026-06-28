@@ -9,9 +9,11 @@ verified by machine checks, not self-report).
 
 **Current focus:** Slice 1 — Ollama Gateway. (Slice 0 complete.)
 
-> **Env note:** `uv` installed at `C:\Users\yuu18\.local\bin`. Python is provided by
-> uv (CPython 3.14). **Ollama is not installed** — required before Slice 1 can be
-> exercised end-to-end (`doctor` already reports it as FAIL).
+> **Env note:** `uv` (`C:\Users\yuu18\.local\bin`) and **Ollama 0.30.11**
+> (`C:\Users\yuu18\AppData\Local\Programs\Ollama`) are installed; both are on the
+> persistent User PATH. Python is provided by uv (CPython 3.14). `ai-team doctor`
+> reports all-green (python/git/ollama). **No model pulled yet** — pull a coding
+> model (e.g. `ollama pull qwen2.5-coder:7b`) before exercising Slice 1 end-to-end.
 
 ---
 

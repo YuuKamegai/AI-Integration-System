@@ -5,7 +5,7 @@
 models:
   local_default:
     provider: ollama
-    model: your-local-coding-model        # e.g. a quantized coding model in Ollama
+    model: qwen2.5-coder:7b                # installed via Ollama (4.7 GB)
     base_url: http://localhost:11434/v1
     timeout_seconds: 180
     max_context_tokens: 16000
