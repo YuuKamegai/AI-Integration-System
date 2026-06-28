@@ -7,23 +7,27 @@ work progresses. Each slice maps to a section of
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done (acceptance criteria
 verified by machine checks, not self-report).
 
-**Current focus:** Slice 0 — Foundation.
+**Current focus:** Slice 1 — Ollama Gateway. (Slice 0 complete.)
+
+> **Env note:** `uv` installed at `C:\Users\yuu18\.local\bin`. Python is provided by
+> uv (CPython 3.14). **Ollama is not installed** — required before Slice 1 can be
+> exercised end-to-end (`doctor` already reports it as FAIL).
 
 ---
 
 ## Phase A — Safe MVP (read-only, no target-repo changes)
 
-### Slice 0 — Foundation  · Status: not started
-- [ ] Init Python project with `uv`; add Pydantic, Typer, httpx, structlog, pytest
-- [ ] Create `src/ai_team` package + CLI entry point
-- [ ] `TaskContract` Pydantic model
-- [ ] `AgentResult` Pydantic model
-- [ ] `ValidationResult` Pydantic model
-- [ ] `.env` + YAML config loading (`settings.py`)
-- [ ] `ai-team doctor` command (checks Python, Git, Ollama)
-- [ ] Unit tests
-- **Accept:** `pytest` passes · `doctor` shows Python/Git/Ollama status · invalid
-  contract → Pydantic validation error · no secrets in logs
+### Slice 0 — Foundation  · Status: DONE ✅
+- [x] Init Python project with `uv`; add Pydantic, Typer, httpx, structlog, pytest
+- [x] Create `src/ai_team` package + CLI entry point
+- [x] `TaskContract` Pydantic model (path-traversal/conflict guards, content_hash, escalation)
+- [x] `AgentResult` Pydantic model
+- [x] `ValidationResult` Pydantic model
+- [x] `.env` + YAML config loading (`settings.py`, secrets via `SecretStr`)
+- [x] `ai-team doctor` command (checks Python, Git, Ollama)
+- [x] Unit tests (22 passing; ruff + mypy --strict clean)
+- **Accept:** ✅ `pytest` passes · ✅ `doctor` shows Python/Git/Ollama status · ✅ invalid
+  contract → Pydantic validation error · ✅ no secrets in logs (SecretStr masking)
 
 ### Slice 1 — Ollama Gateway  · Status: not started
 - [ ] Connect to Ollama OpenAI-compatible endpoint (model + base_url from config)
