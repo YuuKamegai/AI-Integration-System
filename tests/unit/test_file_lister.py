@@ -39,3 +39,19 @@ def test_respects_max_file_bytes(tmp_path: Path) -> None:
     (tmp_path / "small.txt").write_text("a", encoding="utf-8")
     files = list_files(tmp_path, AgentSettings(max_file_bytes=10))
     assert files == ["small.txt"]
+
+
+def test_excludes_dotenv_named_directory_contents(tmp_path: Path) -> None:
+    """A directory literally named .env must not leak its contents to the LLM."""
+    dot_env_dir = tmp_path / ".env"
+    dot_env_dir.mkdir()
+    (dot_env_dir / "config.json").write_text('{"key": "secret"}', encoding="utf-8")
+    files = list_files(tmp_path, AgentSettings())
+    assert ".env/config.json" not in files
+
+
+def test_excludes_dotenv_dotted_variant(tmp_path: Path) -> None:
+    """.env.local (a leaf file with a secret name) must be excluded."""
+    (tmp_path / ".env.local").write_text("SECRET=local", encoding="utf-8")
+    files = list_files(tmp_path, AgentSettings())
+    assert ".env.local" not in files

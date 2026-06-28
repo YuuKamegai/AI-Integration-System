@@ -27,9 +27,9 @@ def list_files(root: Path, settings: AgentSettings) -> list[str]:
             continue
         rel_parts = path.relative_to(root).parts
         # skip if any path segment is hidden, a secret, or an excluded dir
-        if any(part.startswith(".") and not _is_secret_name(part) for part in rel_parts[:-1]):
+        if any(part.startswith(".") for part in rel_parts[:-1]):
             continue
-        if any(part in exclude_dirs for part in rel_parts):
+        if any(part in exclude_dirs for part in rel_parts[:-1]):
             continue
         name = path.name
         if name.startswith(".") and not _is_secret_name(name):
