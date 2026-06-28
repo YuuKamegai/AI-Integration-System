@@ -1,0 +1,9 @@
+# config/agents.yaml
+# Read-only agent settings (Slice 3). Optional: code defaults apply if this file is absent.
+read_only:
+  max_input_chars: 24000
+  max_file_bytes: 200000
+  chunk_chars: 8000
+  file_lister: auto            # auto | git | fs
+  exclude_dirs: [.git, .worktrees, node_modules, __pycache__, .venv, dist, build]
+  exclude_extensions: [.png, .jpg, .jpeg, .gif, .pdf, .zip, .gz, .exe, .bin, .so, .dll]
