@@ -7,7 +7,7 @@ work progresses. Each slice maps to a section of
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done (acceptance criteria
 verified by machine checks, not self-report).
 
-**Current focus:** Slice 1 — Ollama Gateway. (Slice 0 complete.)
+**Current focus:** Slice 3 — Read-only Agents. (Slices 0–2 complete.)
 
 > **Env note:** `uv` (`C:\Users\yuu18\.local\bin`) and **Ollama 0.30.11**
 > (`C:\Users\yuu18\AppData\Local\Programs\Ollama`) are installed; both are on the
@@ -31,27 +31,41 @@ verified by machine checks, not self-report).
 - **Accept:** ✅ `pytest` passes · ✅ `doctor` shows Python/Git/Ollama status · ✅ invalid
   contract → Pydantic validation error · ✅ no secrets in logs (SecretStr masking)
 
-### Slice 1 — Ollama Gateway  · Status: not started
-- [ ] Connect to Ollama OpenAI-compatible endpoint (model + base_url from config)
-- [ ] Separate system/user prompts; JSON Schema from Pydantic model
-- [ ] Validate response JSON with Pydantic; JSON-repair fallback
-- [ ] Timeout + exponential backoff; store response time & token usage
-- [ ] Failure classification (connection/timeout/model_not_found/invalid_json/
+### Slice 1 — Ollama Gateway  · Status: DONE ✅
+- [x] Connect to Ollama OpenAI-compatible endpoint (model + base_url from config)
+- [x] Separate system/user prompts; JSON Schema from Pydantic model
+- [x] Validate response JSON with Pydantic; JSON-repair fallback (code-fence + brace span)
+- [x] Timeout + exponential backoff; store response time & token usage
+- [x] Failure classification (connection/timeout/model_not_found/invalid_json/
       schema_violation/empty_response/context_overflow/internal_error)
-- [ ] Integration test with mock Ollama
-- **Accept:** valid response → Pydantic object · bounded retries on timeout · schema
-  mismatch ≠ success · raw output to audit log · no keys/env in logs
+- [x] Integration test with mock Ollama (`httpx.MockTransport`, 14 cases)
+- **Accept:** ✅ valid response → Pydantic object · ✅ bounded retries on timeout
+  (asserted call count) · ✅ schema mismatch raises `GatewayError`, never success ·
+  ✅ raw output to audit log (incl. on failure) · ✅ API key used for request but
+  never written to audit log
+- **Code:** `src/ai_team/agents/gateway.py` (`OllamaGateway`, `ModelConfig`,
+  `GatewayResponse`, `FailureType`, `GatewayError`, `TokenUsage`). 39 tests pass;
+  ruff + mypy --strict clean.
+- **Note:** end-to-end against a real model still needs `ollama pull qwen2.5-coder:7b`.
 
-### Slice 2 — Task Contract  · Status: not started
-- [ ] Finalize Task Contract schema; YAML loader
-- [ ] Path policy: relative-only, reject `..` traversal
-- [ ] Detect allowed/forbidden file conflicts
-- [ ] Shell command allowlist check
-- [ ] Risk classifier → escalation rules
-- [ ] `ai-team task init` / `task validate` CLI; contract hash; change history
-- [ ] Invalid-contract test cases
-- **Accept:** rejects bad paths/commands · auto-detects high-risk · stable hash ·
-  tracks contract changes
+### Slice 2 — Task Contract  · Status: DONE ✅
+- [x] Finalize Task Contract schema (Slice 0); YAML loader (`contract_loader.load_contract`)
+- [x] Path policy: relative-only, reject `..` traversal (Slice 0, enforced on load)
+- [x] Detect allowed/forbidden file conflicts (Slice 0, enforced on load)
+- [x] Shell command allowlist check (`PolicyEngine.check_commands`: argv[0] vs
+      `execution.allowed_commands`; rejects shell metacharacters `| & ; > < $( ...`)
+- [x] Risk classifier → escalation rules (`PolicyEngine.classify_risk`: unions built-in
+      `HIGH_RISK_CATEGORIES` with policy `risk.auto_escalate`; reasons recorded)
+- [x] `ai-team task init` / `task validate` CLI; contract hash; change history
+      (`ContractHistory` JSONL, records only on hash change)
+- [x] Invalid-contract test cases (bad path, bad command, high-risk surfacing)
+- **Accept:** ✅ rejects bad paths (ValidationError on load) / bad commands (allowlist) ·
+  ✅ auto-detects high-risk (escalation surfaced in report + CLI) · ✅ stable sha256 hash ·
+  ✅ tracks contract changes (append-only on hash change)
+- **Code:** `domain/contract_loader.py`, `domain/contract_history.py`,
+  `orchestrator/policy.py` (`PolicyEngine`, `RiskAssessment`, `ContractValidationReport`),
+  `cli.py` (`task init|validate`). `config/policies.yaml` gained
+  `execution.allowed_commands`. 64 tests pass; ruff + mypy --strict clean.
 
 ### Slice 3 — Read-only Agents  · Status: not started
 - [ ] Common agent interface; role prompts as Markdown in `config/roles/`

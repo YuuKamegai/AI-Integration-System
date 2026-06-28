@@ -1,0 +1,122 @@
+"""Slice 2 — PolicyEngine: command allowlist + risk classification.
+
+Turns the declarative rules in ``config/policies.yaml`` into machine checks over a
+``TaskContract``: which executables are permitted, and whether the task must be
+escalated to the cloud supervisor rather than completed by a local LLM alone.
+"""
+
+from __future__ import annotations
+
+import shlex
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel
+
+from ..domain.enums import HIGH_RISK_CATEGORIES, RiskLevel
+from ..domain.task import TaskContract
+
+# Characters that imply a shell (chaining, piping, redirection, substitution).
+# Commands are run with shell=False, so any of these makes a command unrunnable
+# and is treated as a policy violation at contract-validation time.
+_SHELL_METACHARACTERS = ("|", "&", ";", ">", "<", "`", "$(", "${", "\n", "&&", "||")
+
+
+class RiskAssessment(BaseModel):
+    """Outcome of classifying a contract's risk."""
+
+    level: RiskLevel
+    escalate: bool
+    reasons: list[str]
+
+
+class ContractValidationReport(BaseModel):
+    """Aggregate result of validating a contract against policy."""
+
+    task_id: str
+    content_hash: str
+    valid: bool
+    command_violations: list[str]
+    risk: RiskAssessment
+
+
+class PolicyEngine:
+    """Evaluates Task Contracts against the configured policies."""
+
+    def __init__(self, policies: dict[str, Any]) -> None:
+        self._policies = policies
+        execution = policies.get("execution", {}) or {}
+        risk = policies.get("risk", {}) or {}
+        self._command_allowlist = frozenset(execution.get("allowed_commands", []) or [])
+        self._auto_escalate = frozenset(risk.get("auto_escalate", []) or [])
+
+    @classmethod
+    def from_config_dir(cls, config_dir: Path) -> PolicyEngine:
+        path = config_dir / "policies.yaml"
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        if not isinstance(data, dict):
+            raise ValueError(f"expected a mapping at top level of {path}")
+        return cls(data)
+
+    @property
+    def command_allowlist(self) -> frozenset[str]:
+        return self._command_allowlist
+
+    @property
+    def auto_escalate_categories(self) -> frozenset[str]:
+        return self._auto_escalate
+
+    # -- command allowlist -----------------------------------------------------
+
+    def check_commands(self, contract: TaskContract) -> list[str]:
+        """Return human-readable violations for commands the contract may not run."""
+        violations: list[str] = []
+        for raw in contract.commands:
+            violation = self._check_one_command(raw)
+            if violation is not None:
+                violations.append(violation)
+        return violations
+
+    def _check_one_command(self, raw: str) -> str | None:
+        if any(meta in raw for meta in _SHELL_METACHARACTERS):
+            return f"shell metacharacters are not allowed: {raw!r}"
+        try:
+            tokens = shlex.split(raw, posix=True)
+        except ValueError as exc:
+            return f"unparseable command {raw!r}: {exc}"
+        if not tokens:
+            return f"empty command: {raw!r}"
+        executable = Path(tokens[0]).name
+        if executable not in self._command_allowlist:
+            return f"command not in allowlist: {executable!r} (in {raw!r})"
+        return None
+
+    # -- risk classification ---------------------------------------------------
+
+    def classify_risk(self, contract: TaskContract) -> RiskAssessment:
+        reasons: list[str] = []
+        if contract.risk.level is RiskLevel.HIGH:
+            reasons.append("risk level is 'high'")
+        escalate_categories = HIGH_RISK_CATEGORIES | self._auto_escalate
+        for category in contract.risk.categories:
+            if category in escalate_categories:
+                reasons.append(f"category '{category}' requires escalation")
+        return RiskAssessment(
+            level=contract.risk.level,
+            escalate=bool(reasons),
+            reasons=reasons,
+        )
+
+    # -- aggregate -------------------------------------------------------------
+
+    def validate(self, contract: TaskContract) -> ContractValidationReport:
+        command_violations = self.check_commands(contract)
+        risk = self.classify_risk(contract)
+        return ContractValidationReport(
+            task_id=contract.task_id,
+            content_hash=contract.content_hash(),
+            valid=not command_violations,
+            command_violations=command_violations,
+            risk=risk,
+        )

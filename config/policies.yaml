@@ -6,6 +6,19 @@ execution:
   default_timeout_seconds: 900
   max_attempts: 2
   allow_network: false
+  # Executables a Task Contract is allowed to invoke. Checked statically in Slice 2
+  # (contract validation) and enforced at runtime in Slice 5 (command runner).
+  allowed_commands:
+    - git
+    - pytest
+    - python
+    - ruff
+    - mypy
+    - npm
+    - npx
+    - pnpm
+    - node
+    - uv
 
 changes:
   max_changed_files: 3
