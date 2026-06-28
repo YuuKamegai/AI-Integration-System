@@ -1,0 +1,25 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Runtime state (keep dir structure via .gitkeep, ignore contents)
+.worktrees/
+.ai-team/ai_team.db
+.ai-team/reports/*
+.ai-team/failed-attempts/*
+.ai-team/checkpoints/*
+.ai-team/task-contracts/*
+!.ai-team/**/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/

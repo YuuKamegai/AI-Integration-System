@@ -1,0 +1,28 @@
+# Model registry + role routing. Source: implementation plan §26.
+# IMPORTANT: model names are config-only, never hardcoded in code.
+# Replace the placeholder model identifiers below with your actual models.
+
+models:
+  local_default:
+    provider: ollama
+    model: your-local-coding-model        # e.g. a quantized coding model in Ollama
+    base_url: http://localhost:11434/v1
+    timeout_seconds: 180
+    max_context_tokens: 16000
+
+  cloud_planner:
+    provider: anthropic
+    model: configured-cloud-planner       # e.g. claude-opus-4-8
+
+  cloud_implementer:
+    provider: openai
+    model: configured-cloud-coding-model
+
+routing:
+  repository_scout: local_default
+  log_analyst: local_default
+  documentation_writer: local_default
+  reviewer: local_default
+  implementer_low_risk: local_default
+  implementer_high_risk: cloud_implementer
+  architecture: cloud_planner

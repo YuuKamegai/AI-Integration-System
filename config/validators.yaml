@@ -1,0 +1,40 @@
+# Command allowlist + validation tooling config.
+# allowlist: only these executables may be run by the Command Runner (Slice 5).
+# Source: implementation plan §13.
+
+command_allowlist:
+  - git
+  - pytest
+  - python
+  - ruff
+  - mypy
+  - npm
+  - npx
+  - pnpm
+  - node
+
+# Forbidden source patterns the Validation Pipeline (Slice 6) rejects.
+forbidden_patterns:
+  - pytest.skip
+  - "@unittest.skip"
+  - xfail
+  - "coverage threshold lowered"
+  - "existing test deletion"
+  - "unconditional auth bypass"
+  - "swallowed exception"
+  - "hardcoded api key"
+
+# Validation step order (deterministic). Source: §14.
+pipeline_order:
+  - worktree_boundary
+  - changed_files_policy
+  - diff_size_policy
+  - forbidden_pattern
+  - formatter
+  - lint
+  - typecheck
+  - unit_tests
+  - integration_tests
+  - security_scan
+  - local_reviewer
+  - cloud_review_if_required

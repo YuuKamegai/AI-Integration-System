@@ -1,0 +1,37 @@
+# Initial execution / change / risk / validation / cloud policies.
+# Source: implementation plan §25. Tune as slices land.
+
+execution:
+  max_parallel_tasks: 1
+  default_timeout_seconds: 900
+  max_attempts: 2
+  allow_network: false
+
+changes:
+  max_changed_files: 3
+  max_diff_lines: 300
+  require_worktree: true
+  allow_dependency_changes: false
+
+risk:
+  auto_escalate:
+    - authentication
+    - authorization
+    - payment
+    - database_migration
+    - infrastructure
+    - secrets
+    - public_api_breaking_change
+
+validation:
+  require:
+    - changed_files_policy
+    - diff_size_policy
+    - lint
+    - typecheck
+    - unit_tests
+
+cloud:
+  daily_token_budget: 200000
+  daily_cost_budget_usd: 10
+  require_human_approval_over_usd: 5
