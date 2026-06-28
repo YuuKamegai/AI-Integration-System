@@ -103,3 +103,29 @@ def test_run_caps_input_before_gateway(tmp_path: Path) -> None:
     agent.run(AgentContext(objective="x" * 100))
     assert gw.last_user_prompt is not None
     assert len(gw.last_user_prompt) <= 60  # capped (10) + truncation marker
+
+
+class _WindowsPathAgent(ReadOnlyAgent[_Out]):
+    """Agent whose gather() returns a backslash-separated known-file set (Windows style)."""
+
+    role = Role.REPOSITORY_SCOUT
+
+    @property
+    def schema_model(self) -> type[_Out]:
+        return _Out
+
+    def gather(self, ctx: AgentContext) -> tuple[str, set[str]]:
+        # known set uses Windows-style backslash separators
+        return ctx.objective, {"src\\app.py"}
+
+    def file_fields(self, result: _Out) -> list[str]:
+        return list(result.files)
+
+
+def test_verify_windows_backslash_known_matches_forward_slash_output(tmp_path: Path) -> None:
+    """Backslash path in known set must match the same path returned with forward slashes."""
+    gw = FakeGateway(_Out(summary="s", files=["src/app.py"], confidence=0.5))
+    agent = _WindowsPathAgent(gw, AgentSettings(), Path("config/roles"), tmp_path)
+    outcome = agent.run(AgentContext(objective="scan"))
+    assert outcome.hallucinated_files == []
+    assert outcome.trustworthy is True

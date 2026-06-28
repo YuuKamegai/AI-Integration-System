@@ -10,7 +10,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar, Generic, Protocol, TypeVar
+from typing import ClassVar, Generic, Protocol, TypeVar, final
 
 from pydantic import BaseModel
 
@@ -104,6 +104,7 @@ class ReadOnlyAgent(ABC, Generic[T]):
     def file_fields(self, result: T) -> list[str]:
         """Return the output paths to verify against the known-files set."""
 
+    @final
     def run(self, ctx: AgentContext) -> ReadOnlyOutcome[T]:
         body, known = self.gather(ctx)
         body = cap_text(body, self._settings.max_input_chars)
@@ -140,10 +141,11 @@ class ReadOnlyAgent(ABC, Generic[T]):
         return outcome
 
     def _verify(self, result: T, known: set[str], repo_root: Path | None) -> list[str]:
+        norm_known = {k.replace("\\", "/") for k in known}
         hallucinated: list[str] = []
         for raw in self.file_fields(result):
             norm = raw.replace("\\", "/")
-            if norm in known:
+            if norm in norm_known:
                 continue
             if repo_root is not None and (repo_root / norm).exists():
                 continue
