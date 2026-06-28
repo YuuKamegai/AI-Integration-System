@@ -36,6 +36,9 @@ class RepoScoutResult(BaseModel):
 class TestFailureSummary(BaseModel):
     """summarize_test_failure output."""
 
+    # Not a pytest test class despite the "Test" prefix — keep test output pristine.
+    __test__ = False
+
     model_config = ConfigDict(extra="forbid")
 
     summary: str
