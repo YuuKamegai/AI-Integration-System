@@ -12,6 +12,8 @@ from .domain.contract_loader import load_contract, write_template
 from .git.worktree import WorktreeError, WorktreeManager
 from .health import run_doctor
 from .orchestrator.policy import PolicyEngine
+from .operations.control import LongRunningController
+from .persistence.repository import PersistentOrchestratorStore
 from .settings import Settings
 
 app = typer.Typer(help="AI Coding Team orchestrator CLI", no_args_is_help=True)
@@ -101,6 +103,28 @@ def task_validate(
 
 def _worktree_manager(repo: Path) -> WorktreeManager:
     return WorktreeManager(repo)
+
+
+@app.command("stop")
+def stop(
+    force: bool = typer.Option(False, "--force", help="Recover running tasks and orphan worktrees"),
+    state_dir: Path = typer.Option(Path(".ai-team"), "--state-dir", help="Operational state dir"),
+    db: Path = typer.Option(Path(".ai-team/ai_team.db"), "--db", help="Orchestrator SQLite DB"),
+    repo: Path | None = typer.Option(None, "--repo", help="Repository root for worktree recovery"),
+) -> None:
+    """Request workers to stop; --force also recovers durable running state."""
+    store = PersistentOrchestratorStore(db)
+    store.init_db()
+    controller = LongRunningController(state_dir=state_dir, store=store, repo_root=repo)
+    result = controller.request_stop(force=force)
+
+    typer.echo("[OK] stop requested")
+    if result.force:
+        typer.echo("[OK] force recovery complete")
+    for task_id in result.recovered_tasks:
+        typer.echo(f"recovered: {task_id}")
+    for task_id in result.orphan_worktrees:
+        typer.echo(f"orphan-worktree: {task_id}")
 
 
 @worktree_app.command("create")

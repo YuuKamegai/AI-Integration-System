@@ -7,7 +7,7 @@ work progresses. Each slice maps to a section of
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done (acceptance criteria
 verified by machine checks, not self-report).
 
-**Current focus:** Slice 7 — Local Implementer. (Slices 0–6, 8–10 complete.)
+**Current focus:** Slice 12 — Optimization. (Slices 0–6, 8–11 complete; Slice 7 deferred.)
 
 > **Env note:** `uv` (`C:\Users\yuu18\.local\bin`) and **Ollama 0.30.11**
 > (`C:\Users\yuu18\AppData\Local\Programs\Ollama`) are installed; both are on the
@@ -171,12 +171,15 @@ verified by machine checks, not self-report).
   (`PersistentOrchestratorStore`) + `tests/unit/test_persistence.py`. Added
   `sqlalchemy>=2.0`. 147 tests pass; ruff + mypy --strict clean.
 
-### Slice 11 — Long-running Operation  · Status: not started
-- [ ] Worker process; heartbeat; stale-task detection
-- [ ] Global + task budgets; disk quota; log rotation; graceful shutdown; crash
+### Slice 11 — Long-running Operation  · Status: DONE ✅
+- [x] Worker process; heartbeat; stale-task detection
+- [x] Global + task budgets; disk quota; log rotation; graceful shutdown; crash
       recovery; `ai-team stop --force`
-- **Accept:** stop new runs on budget exceed · restore git after force-stop · detect
-  stale process · logs don't fill disk · human can always stop
+- **Accept:** ✅ stop new runs on budget exceed · ✅ restore git after force-stop · ✅ detect
+  stale process · ✅ logs don't fill disk · ✅ human can always stop
+- **Code:** `src/ai_team/operations/control.py` (`LongRunningController`,
+  `OperationLimits`) + `cli.py` (`stop --force`) + `tests/unit/test_operations.py`.
+  162 tests pass; ruff + mypy --strict clean.
 
 ### Slice 12 — Optimization  · Status: not started
 - [ ] Metrics schema; task tagging; per-model success rates; escalation-reason rollup
