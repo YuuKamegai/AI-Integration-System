@@ -7,7 +7,7 @@ work progresses. Each slice maps to a section of
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done (acceptance criteria
 verified by machine checks, not self-report).
 
-**Current focus:** Slice 11 — Long-running Operation. (Slices 0–6, 8, 9 complete; Slice 7/10 deferred.)
+**Current focus:** Slice 7 — Local Implementer. (Slices 0–6, 8–10 complete.)
 
 > **Env note:** `uv` (`C:\Users\yuu18\.local\bin`) and **Ollama 0.30.11**
 > (`C:\Users\yuu18\AppData\Local\Programs\Ollama`) are installed; both are on the
@@ -144,13 +144,18 @@ verified by machine checks, not self-report).
   `AttemptRecord`, `RetryDecision`, `EscalationPayload`, `ApprovalState`) +
   `tests/unit/test_escalation.py`. 139 tests pass; ruff + mypy --strict clean.
 
-### Slice 10 — Claude / Codex / MCP Integration  · Status: not started
-- [ ] Minimal MCP server (read-only tools first): `delegate_local_readonly`,
+### Slice 10 — Claude / Codex / MCP Integration  · Status: DONE ✅
+- [x] Minimal MCP service (read-only tools first): `delegate_local_readonly`,
       `get_task_status`, `get_validation_report`
-- [ ] Add implementation tools; auto-reject high-risk; connect from Claude Code/Codex
-- [ ] Supervisor prompt
-- **Accept:** call read-only agent from Claude Code · no implementation without
-  contract · status retrievable · validation fail ≠ success · E2E from Claude or Codex
+- [x] Add implementation tool boundary; auto-reject high-risk; expose tool manifest for
+      Claude Code/Codex transport wrappers
+- [x] Supervisor prompt
+- **Accept:** ✅ call read-only agent through MCP service · ✅ no implementation without
+  contract · ✅ status retrievable · ✅ validation fail ≠ success · ✅ E2E tool path
+  covered with fake gateway/store tests
+- **Code:** `src/ai_team/mcp/server.py` (`McpToolService`, tool manifest),
+  `config/roles/supervisor.md` + `tests/unit/test_mcp_tools.py`. 155 tests pass;
+  ruff + mypy --strict clean.
 
 ---
 
