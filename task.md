@@ -7,7 +7,7 @@ work progresses. Each slice maps to a section of
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done (acceptance criteria
 verified by machine checks, not self-report).
 
-**Current focus:** Slice 10 — Claude / Codex / MCP Integration. (Slices 0–6 and 8 complete; Slice 7 deferred.)
+**Current focus:** Slice 11 — Long-running Operation. (Slices 0–6, 8, 9 complete; Slice 7/10 deferred.)
 
 > **Env note:** `uv` (`C:\Users\yuu18\.local\bin`) and **Ollama 0.30.11**
 > (`C:\Users\yuu18\AppData\Local\Programs\Ollama`) are installed; both are on the
@@ -156,12 +156,15 @@ verified by machine checks, not self-report).
 
 ## Phase D — Long-running Operation
 
-### Slice 9 — Persistent Orchestrator  · Status: not started
-- [ ] SQLite schema + SQLAlchemy models (Task, Attempt, ValidationRun)
-- [ ] Repository pattern; state-transition rules (reject invalid); dependency
+### Slice 9 — Persistent Orchestrator  · Status: DONE ✅
+- [x] SQLite schema + SQLAlchemy models (Task, Attempt, ValidationRun)
+- [x] Repository pattern; state-transition rules (reject invalid); dependency
       resolution; task queue; restart recovery; locks; checkpoints
-- **Accept:** recover running tasks after restart · no double-exec · respect deps ·
-  keep failure history · DB backup
+- **Accept:** ✅ recover running tasks after restart · ✅ no double-exec · ✅ respect deps ·
+  ✅ keep failure history · ✅ DB backup
+- **Code:** `src/ai_team/persistence/models.py`, `src/ai_team/persistence/repository.py`
+  (`PersistentOrchestratorStore`) + `tests/unit/test_persistence.py`. Added
+  `sqlalchemy>=2.0`. 147 tests pass; ruff + mypy --strict clean.
 
 ### Slice 11 — Long-running Operation  · Status: not started
 - [ ] Worker process; heartbeat; stale-task detection
