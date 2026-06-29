@@ -1,4 +1,4 @@
-# task.md — Implementation Progress Tracker
+﻿# task.md — Implementation Progress Tracker
 
 Single source of truth for project status. Update the checkboxes and "Status" as
 work progresses. Each slice maps to a section of
@@ -7,7 +7,7 @@ work progresses. Each slice maps to a section of
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done (acceptance criteria
 verified by machine checks, not self-report).
 
-**Current focus:** Slice 6 — Validation Pipeline. (Slices 0–5 complete.)
+**Current focus:** Slice 7 — Local Implementer. (Slices 0–6 complete.)
 
 > **Env note:** `uv` (`C:\Users\yuu18\.local\bin`) and **Ollama 0.30.11**
 > (`C:\Users\yuu18\AppData\Local\Programs\Ollama`) are installed; both are on the
@@ -111,13 +111,16 @@ verified by machine checks, not self-report).
   `CommandRunResult`, `CommandRunnerError`) + `tests/unit/test_command_runner.py`.
   122 tests pass; ruff + mypy --strict clean.
 
-### Slice 6 — Validation Pipeline  · Status: not started
-- [ ] Validator interface; ordered: boundary → changed-files → diff-size →
+### Slice 6 — Validation Pipeline  · Status: DONE ✅
+- [x] Validator interface; ordered: boundary → changed-files → diff-size →
       forbidden-pattern → format → lint → typecheck → unit → integration → security
       → local reviewer → cloud review (if required)
-- [ ] Result aggregation + severity; retryable classification
-- **Accept:** any required validator fail ≠ success · results persisted · "tests not
-  run" ≠ "tests passed" · measured result beats agent claim
+- [x] Result aggregation + severity; retryable classification
+- **Accept:** ✅ any required validator fail ≠ success · ✅ results persisted · ✅ "tests not
+  run" ≠ "tests passed" · ✅ measured result beats agent claim
+- **Code:** `src/ai_team/validation/pipeline.py` (`ValidationPipeline`,
+  `ValidationReport`) + `tests/unit/test_validation_pipeline.py`. 131 tests pass;
+  ruff + mypy --strict clean.
 
 ### Slice 7 — Local Implementer  · Status: not started
 - [ ] Implementer role prompt; context limited to contract + related files
@@ -182,3 +185,4 @@ verified by machine checks, not self-report).
 - [ ] Adversarial tests: prompt injection in repo docs, `.env`-read instructions in
       README, embedded shell commands, symlink escape, context-overflow logs,
       test-deletion masquerading as success, false completion reports
+
