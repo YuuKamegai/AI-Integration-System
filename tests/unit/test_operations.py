@@ -54,6 +54,32 @@ def test_budget_exceeded_stops_new_runs(tmp_path: Path) -> None:
     assert "token budget" in "; ".join(gate.reasons)
 
 
+def test_daily_budget_resets_on_new_day(tmp_path: Path) -> None:
+    controller = LongRunningController(
+        state_dir=tmp_path / "state",
+        limits=OperationLimits(daily_cloud_token_budget=100, daily_cloud_cost_budget_usd=1.0),
+    )
+    day1 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    day2 = datetime(2026, 1, 2, tzinfo=timezone.utc)
+
+    controller.record_cloud_usage(tokens=120, cost_usd=0.25, now=day1)
+    gate = controller.can_start_new_run(running_tasks=0, worktree_count=0, now=day2)
+
+    assert gate.allowed is True
+
+
+def test_worktree_limit_blocks_when_at_limit(tmp_path: Path) -> None:
+    controller = LongRunningController(
+        state_dir=tmp_path / "state",
+        limits=OperationLimits(max_worktrees=2),
+    )
+
+    gate = controller.can_start_new_run(running_tasks=0, worktree_count=2)
+
+    assert gate.allowed is False
+    assert "worktree limit" in "; ".join(gate.reasons)
+
+
 def test_heartbeat_and_stale_detection(tmp_path: Path) -> None:
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)
     controller = LongRunningController(

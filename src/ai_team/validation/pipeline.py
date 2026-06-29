@@ -116,13 +116,18 @@ class ValidationPipeline:
             raise ValueError(f"expected a mapping at top level of {path}")
         order = data.get("pipeline_order", _DEFAULT_ORDER) or _DEFAULT_ORDER
         patterns = data.get("forbidden_patterns", _DEFAULT_FORBIDDEN_PATTERNS) or []
+        required = _required_validators_from_config(config_dir)
+        full_order = [str(item) for item in order]
+        for name in command_validators or {}:
+            if name not in full_order:
+                full_order.append(name)
         return cls(
             contract=contract,
             worktree_root=worktree_root,
             reports_dir=reports_dir,
             runner=runner,
-            order=[str(item) for item in order],
-            required_validators=_DEFAULT_REQUIRED,
+            order=full_order,
+            required_validators=required,
             forbidden_patterns=[str(item) for item in patterns],
             command_validators=command_validators,
         )
@@ -355,3 +360,17 @@ class ValidationPipeline:
         }
         path.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
         return path
+
+
+def _required_validators_from_config(config_dir: Path) -> list[str]:
+    policy_path = config_dir / "policies.yaml"
+    if not policy_path.exists():
+        return list(_DEFAULT_REQUIRED)
+    data = yaml.safe_load(policy_path.read_text(encoding="utf-8")) or {}
+    if not isinstance(data, dict):
+        raise ValueError(f"expected a mapping at top level of {policy_path}")
+    validation = data.get("validation", {}) or {}
+    if not isinstance(validation, dict):
+        raise ValueError(f"expected validation mapping in {policy_path}")
+    required = validation.get("require", _DEFAULT_REQUIRED) or _DEFAULT_REQUIRED
+    return [str(item) for item in required]

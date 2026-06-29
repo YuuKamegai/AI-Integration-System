@@ -8,6 +8,7 @@ before any local changes are attempted.
 
 from __future__ import annotations
 
+import shlex
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -20,9 +21,12 @@ from ..agents.read_only import build_agent
 from ..agents.settings import AgentSettings
 from ..domain.contract_loader import load_contract
 from ..domain.enums import Role
+from ..execution.command_runner import CommandRunner
+from ..implementation import LocalImplementer
 from ..orchestrator.policy import PolicyEngine
 from ..persistence.repository import PersistentOrchestratorStore
 from ..settings import load_config
+from ..validation.pipeline import ValidationPipeline
 
 
 class McpToolSpec(BaseModel):
@@ -83,7 +87,11 @@ def create_tool_manifest() -> McpToolManifest:
                 description="Request local implementation; high-risk tasks are auto-rejected.",
                 input_schema={
                     "type": "object",
-                    "properties": {"contract_path": {"type": "string"}},
+                    "required": ["contract_path"],
+                    "properties": {
+                        "contract_path": {"type": "string"},
+                        "worktree_path": {"type": "string"},
+                    },
                 },
             ),
         ]
@@ -128,8 +136,8 @@ class McpToolService:
         ctx = AgentContext(
             repo_root=Path(contract.repository.path) if contract.role is Role.REPOSITORY_SCOUT else None,
             objective=contract.objective,
-            log_text=Path(log_path).read_text(encoding="utf-8") if log_path else None,
-            diff_text=Path(diff_path).read_text(encoding="utf-8") if diff_path else None,
+            log_text=self._read_allowed_text(log_path, contract) if log_path else None,
+            diff_text=self._read_allowed_text(diff_path, contract) if diff_path else None,
         )
         outcome = agent.run(ctx)
         return {
@@ -164,13 +172,10 @@ class McpToolService:
             "results": [row.model_dump(mode="json") for row in rows],
         }
 
-    def delegate_local_implementation(self, contract_path: str | None) -> dict[str, Any]:
-        """Implementation tool placeholder with Slice 10 safety checks.
-
-        Slice 7 is intentionally deferred in the current branch, so low-risk tasks
-        are acknowledged but not run. High-risk tasks are rejected before any local
-        implementation attempt.
-        """
+    def delegate_local_implementation(
+        self, contract_path: str | None, *, worktree_path: str | None = None
+    ) -> dict[str, Any]:
+        """Run the Slice 7 local implementer after contract and risk checks."""
         if not contract_path:
             return {
                 "ok": False,
@@ -179,6 +184,13 @@ class McpToolService:
             }
         contract = load_contract(Path(contract_path))
         report = PolicyEngine.from_config_dir(self._config_dir).validate(contract)
+        if not report.valid:
+            return {
+                "ok": False,
+                "status": "rejected",
+                "task_id": contract.task_id,
+                "reasons": report.command_violations,
+            }
         if report.risk.escalate:
             return {
                 "ok": False,
@@ -186,11 +198,35 @@ class McpToolService:
                 "task_id": contract.task_id,
                 "reasons": report.risk.reasons,
             }
+        worktree = Path(worktree_path) if worktree_path else Path(contract.repository.path)
+        runner = CommandRunner.from_config_dir(
+            config_dir=self._config_dir,
+            worktree_root=worktree,
+            output_dir=self._reports_dir / "commands",
+            timeout_seconds=contract.limits.timeout_seconds,
+        )
+        pipeline = ValidationPipeline.from_config_dir(
+            config_dir=self._config_dir,
+            contract=contract,
+            worktree_root=worktree,
+            reports_dir=self._reports_dir,
+            runner=runner,
+            command_validators=self._command_validators(contract),
+        )
+        result = LocalImplementer(
+            self._gateway_factory(),
+            roles_dir=self._roles_dir,
+            reports_dir=self._reports_dir,
+        ).implement(contract=contract, worktree_root=worktree, validation_pipeline=pipeline)
         return {
-            "ok": False,
-            "status": "not_implemented",
+            "ok": result.ok,
+            "status": "completed" if result.ok else "failed",
             "task_id": contract.task_id,
-            "reason": "Local implementation is deferred until Slice 7 is implemented.",
+            "attempts": result.attempts,
+            "result": result.agent_result.model_dump(mode="json"),
+            "validation": result.validation_report.model_dump(mode="json")
+            if result.validation_report
+            else None,
         }
 
     def supervisor_prompt(self) -> str:
@@ -201,3 +237,64 @@ class McpToolService:
         config = load_config(self._config_dir)
         model_config = ModelConfig.from_models_yaml(config.models, key="local_default")
         return OllamaGateway(model_config, audit_log=self._reports_dir / "ollama-audit.jsonl")
+
+    def _read_allowed_text(self, raw_path: str, contract: Any) -> str:
+        path = Path(raw_path).resolve()
+        repo_root = Path(contract.repository.path).resolve()
+        reports_root = self._reports_dir.resolve()
+        if not (
+            self._is_relative_to(path, repo_root) or self._is_relative_to(path, reports_root)
+        ):
+            raise ValueError(f"path is outside allowed MCP input roots: {raw_path}")
+        return path.read_text(encoding="utf-8")
+
+    @staticmethod
+    def _is_relative_to(path: Path, parent: Path) -> bool:
+        try:
+            path.relative_to(parent)
+        except ValueError:
+            return False
+        return True
+
+    @staticmethod
+    def _command_validators(contract: Any) -> dict[str, str]:
+        validators: dict[str, str] = {}
+        for index, command in enumerate(contract.commands, start=1):
+            name = McpToolService._validator_name_for_command(str(command), index)
+            if name in validators:
+                name = f"{name}_{index}"
+            validators[name] = str(command)
+        return validators
+
+    @staticmethod
+    def _validator_name_for_command(command: str, index: int) -> str:
+        try:
+            tokens = shlex.split(command, posix=True)
+        except ValueError:
+            return f"command_{index}"
+        if not tokens:
+            return f"command_{index}"
+
+        executable = Path(tokens[0]).stem.lower()
+        lowered = [token.lower() for token in tokens]
+        joined = " ".join(lowered)
+        if executable == "ruff":
+            return "formatter" if "format" in lowered else "lint"
+        if executable == "mypy":
+            return "typecheck"
+        if executable == "pytest":
+            return "integration_tests" if "integration" in joined else "unit_tests"
+        if executable in {"python", "uv"} and "pytest" in lowered:
+            return "integration_tests" if "integration" in joined else "unit_tests"
+        if executable in {"python", "uv"} and "mypy" in lowered:
+            return "typecheck"
+        if executable in {"python", "uv"} and "ruff" in lowered:
+            return "formatter" if "format" in lowered else "lint"
+        if executable in {"npm", "pnpm", "npx", "node"}:
+            if any("typecheck" in token or token == "tsc" for token in lowered):
+                return "typecheck"
+            if any("lint" in token for token in lowered):
+                return "lint"
+            if any("test" in token for token in lowered):
+                return "unit_tests"
+        return f"command_{index}"

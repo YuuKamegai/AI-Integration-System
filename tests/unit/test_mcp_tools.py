@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ from pydantic import BaseModel
 from ai_team.agents.gateway import GatewayResponse, TokenUsage
 from ai_team.agents.schemas import RepoScoutResult
 from ai_team.domain import TaskContract, ValidationResult, ValidationStatus
+from ai_team.implementation import ImplementerPatch
 from ai_team.mcp.server import McpToolService, create_tool_manifest
 from ai_team.persistence.repository import PersistentOrchestratorStore
 
@@ -19,11 +21,26 @@ class FakeGateway:
     def complete_structured(
         self, *, system_prompt: str, user_prompt: str, schema_model: type[Any]
     ) -> GatewayResponse[Any]:
-        parsed: BaseModel = RepoScoutResult(
-            summary="repo ok",
-            candidate_files=["app.py"],
-            confidence=0.8,
-        )
+        _ = system_prompt, user_prompt
+        if schema_model is ImplementerPatch:
+            parsed: BaseModel = ImplementerPatch(
+                summary="update app",
+                unified_diff=(
+                    "diff --git a/app.py b/app.py\n"
+                    "--- a/app.py\n"
+                    "+++ b/app.py\n"
+                    "@@ -1 +1 @@\n"
+                    "-print('x')\n"
+                    "+print('y')\n"
+                ),
+                confidence=0.8,
+            )
+        else:
+            parsed = RepoScoutResult(
+                summary="repo ok",
+                candidate_files=["app.py"],
+                confidence=0.8,
+            )
         return GatewayResponse(
             parsed=parsed,
             raw_output="{}",
@@ -67,6 +84,77 @@ def make_service(tmp_path: Path, store: PersistentOrchestratorStore | None = Non
         store=store,
         gateway_factory=lambda: FakeGateway(),
     )
+
+
+def make_service_with_config(
+    tmp_path: Path, config_dir: Path, store: PersistentOrchestratorStore | None = None
+) -> McpToolService:
+    store = store or PersistentOrchestratorStore(tmp_path / "state.db")
+    store.init_db()
+    return McpToolService(
+        config_dir=config_dir,
+        roles_dir=Path("config/roles"),
+        reports_dir=tmp_path / "reports",
+        store=store,
+        gateway_factory=lambda: FakeGateway(),
+    )
+
+
+def write_minimal_config(path: Path) -> None:
+    path.mkdir()
+    (path / "policies.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "execution": {"allowed_commands": ["git", "pytest", "python"]},
+                "risk": {"auto_escalate": ["payment"]},
+                "validation": {
+                    "require": [
+                        "worktree_boundary",
+                        "changed_files_policy",
+                        "diff_size_policy",
+                        "forbidden_pattern",
+                    ]
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (path / "validators.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "pipeline_order": [
+                    "worktree_boundary",
+                    "changed_files_policy",
+                    "diff_size_policy",
+                    "forbidden_pattern",
+                ],
+                "forbidden_patterns": ["pytest.skip"],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def init_git_repo(path: Path) -> None:
+    path.mkdir()
+    run_git(path, "init")
+    run_git(path, "config", "user.email", "test@example.com")
+    run_git(path, "config", "user.name", "Test User")
+    (path / "app.py").write_text("print('x')\n", encoding="utf-8")
+    run_git(path, "add", ".")
+    run_git(path, "commit", "-m", "init")
+
+
+def run_git(cwd: Path, *args: str) -> None:
+    result = subprocess.run(
+        ["git", *args],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_manifest_exposes_required_tools() -> None:
@@ -153,17 +241,72 @@ def test_high_risk_implementation_is_auto_rejected(tmp_path: Path) -> None:
     assert "requires escalation" in " ".join(result["reasons"]).lower()
 
 
-def test_low_risk_implementation_tool_is_present_but_deferred(tmp_path: Path) -> None:
+def test_low_risk_implementation_runs_local_implementer(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
-    repo.mkdir()
+    init_git_repo(repo)
+    config_dir = tmp_path / "config"
+    write_minimal_config(config_dir)
     contract_path = tmp_path / "contract.yaml"
     write_contract(contract_path, repo)
 
-    result = make_service(tmp_path).delegate_local_implementation(str(contract_path))
+    result = make_service_with_config(tmp_path, config_dir).delegate_local_implementation(
+        str(contract_path)
+    )
 
-    assert result["ok"] is False
-    assert result["status"] == "not_implemented"
-    assert "Slice 7" in result["reason"]
+    assert result["ok"] is True
+    assert result["status"] == "completed"
+    assert result["result"]["changed_files"] == ["app.py"]
+    assert (repo / "app.py").read_text(encoding="utf-8") == "print('y')\n"
+
+
+def test_local_implementation_maps_contract_commands_to_required_validators(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    contract = TaskContract.model_validate(
+        {
+            "task_id": "TASK-CLI",
+            "title": "commands",
+            "role": "implementer",
+            "objective": "validate commands",
+            "repository": {"path": str(repo), "base_branch": "main"},
+            "allowed_files": ["app.py"],
+            "forbidden_files": [".env*"],
+            "acceptance_criteria": ["validation passes"],
+            "commands": ["ruff check .", "mypy src", "pytest -q"],
+            "limits": {
+                "max_changed_files": 3,
+                "max_diff_lines": 20,
+                "max_attempts": 2,
+                "timeout_seconds": 5,
+            },
+            "risk": {"level": "low", "categories": []},
+        }
+    )
+
+    validators = McpToolService._command_validators(contract)
+
+    assert validators == {
+        "lint": "ruff check .",
+        "typecheck": "mypy src",
+        "unit_tests": "pytest -q",
+    }
+
+
+def test_delegate_local_readonly_rejects_external_log_path(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "app.py").write_text("print('x')\n", encoding="utf-8")
+    contract_path = tmp_path / "contract.yaml"
+    write_contract(contract_path, repo)
+    outside = tmp_path / "outside.log"
+    outside.write_text("secret\n", encoding="utf-8")
+
+    try:
+        make_service(tmp_path).delegate_local_readonly(str(contract_path), log_path=str(outside))
+    except ValueError as exc:
+        assert "outside allowed MCP input roots" in str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("expected external log path to be rejected")
 
 
 def test_supervisor_prompt_loads(tmp_path: Path) -> None:

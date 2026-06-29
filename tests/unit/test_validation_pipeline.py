@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from ai_team.domain import TaskContract
 from ai_team.domain.enums import ValidationStatus
 from ai_team.execution.command_runner import CommandRunner
@@ -238,3 +240,34 @@ def test_report_model_forbids_claim_only_success(tmp_path: Path) -> None:
     )
 
     assert report.ok is False
+
+
+def test_from_config_dir_uses_required_validators_from_policy(tmp_path: Path) -> None:
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / "validators.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "pipeline_order": ["worktree_boundary", "changed_files_policy"],
+                "forbidden_patterns": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (config / "policies.yaml").write_text(
+        yaml.safe_dump({"validation": {"require": ["unit_tests"]}}),
+        encoding="utf-8",
+    )
+    worktree = tmp_path / "worktree"
+    worktree.mkdir()
+    contract = make_contract()
+
+    report = ValidationPipeline.from_config_dir(
+        config_dir=config,
+        contract=contract,
+        worktree_root=worktree,
+        reports_dir=tmp_path / "reports",
+    ).run(changed_files=[], diff_text="")
+
+    assert report.ok is False
+    assert report.missing_required == ["unit_tests"]

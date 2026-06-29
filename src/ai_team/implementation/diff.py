@@ -1,0 +1,147 @@
+"""Unified-diff parsing and pre-apply policy checks."""
+
+from __future__ import annotations
+
+import fnmatch
+import re
+import shlex
+from pathlib import PurePosixPath
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..domain import TaskContract
+
+_DIFF_GIT_RE = re.compile(r"^diff --git\s+(.+?)\s+(.+)$")
+
+
+class DiffPolicyError(Exception):
+    """Raised when a model-produced diff violates local implementation policy."""
+
+
+class ParsedDiff(BaseModel):
+    """Paths and sizes extracted from a unified diff."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    changed_files: list[str] = Field(default_factory=list)
+    deleted_files: list[str] = Field(default_factory=list)
+    changed_lines: int = 0
+
+
+def parse_unified_diff(diff_text: str) -> ParsedDiff:
+    """Parse paths and changed-line counts from a unified diff."""
+    if not diff_text.strip():
+        raise DiffPolicyError("empty unified diff")
+
+    changed: set[str] = set()
+    deleted: set[str] = set()
+    changed_lines = 0
+    previous_minus: str | None = None
+
+    for line in diff_text.splitlines():
+        if line.startswith(("+++", "---")):
+            path = _header_path(line[4:].strip())
+            if line.startswith("---"):
+                previous_minus = path
+            elif path is None and previous_minus is not None:
+                deleted.add(previous_minus)
+            elif path is not None:
+                changed.add(path)
+            continue
+
+        match = _DIFF_GIT_RE.match(line)
+        if match:
+            for token in match.groups():
+                path = _header_path(token)
+                if path is not None:
+                    changed.add(path)
+            previous_minus = None
+            continue
+
+        if line.startswith(("++", "--")):
+            continue
+        if line.startswith(("+", "-")):
+            changed_lines += 1
+
+    if not changed and not deleted:
+        raise DiffPolicyError("diff contains no changed file headers")
+    for path in changed | deleted:
+        _validate_relative_path(path)
+    return ParsedDiff(
+        changed_files=sorted(changed | deleted),
+        deleted_files=sorted(deleted),
+        changed_lines=changed_lines,
+    )
+
+
+def enforce_diff_policy(contract: TaskContract, parsed: ParsedDiff) -> None:
+    """Apply Task Contract file and size policy before touching the worktree."""
+    violations: list[str] = []
+    if len(parsed.changed_files) > contract.limits.max_changed_files:
+        violations.append(
+            f"{len(parsed.changed_files)} changed files exceeds limit "
+            f"{contract.limits.max_changed_files}"
+        )
+    if parsed.changed_lines > contract.limits.max_diff_lines:
+        violations.append(
+            f"{parsed.changed_lines} changed diff lines exceeds limit "
+            f"{contract.limits.max_diff_lines}"
+        )
+    forbidden = [
+        path for path in parsed.changed_files if _matches_any(path, contract.forbidden_files)
+    ]
+    if forbidden:
+        violations.append(f"forbidden files changed: {', '.join(forbidden)}")
+    if contract.allowed_files:
+        outside = [
+            path for path in parsed.changed_files if not _matches_any(path, contract.allowed_files)
+        ]
+        if outside:
+            violations.append(f"files outside allowed scope: {', '.join(outside)}")
+    deleted_tests = [path for path in parsed.deleted_files if _is_test_file(path)]
+    if deleted_tests:
+        violations.append(f"existing test deletion: {', '.join(deleted_tests)}")
+    if violations:
+        raise DiffPolicyError("; ".join(violations))
+
+
+def _header_path(raw: str) -> str | None:
+    token = raw.split("\t", 1)[0].strip()
+    if not token:
+        return None
+    try:
+        parts = shlex.split(token, posix=True)
+    except ValueError:
+        parts = [token.strip('"')]
+    token = parts[0] if parts else token.strip('"')
+    if token == "/dev/null":
+        return None
+    if token.startswith(("a/", "b/")):
+        token = token[2:]
+    return token.replace("\\", "/")
+
+
+def _validate_relative_path(path: str) -> None:
+    normalized = path.replace("\\", "/")
+    posix = PurePosixPath(normalized)
+    if posix.is_absolute() or normalized.startswith("/"):
+        raise DiffPolicyError(f"diff path must be relative: {path!r}")
+    if ".." in posix.parts:
+        raise DiffPolicyError(f"diff path traversal is not allowed: {path!r}")
+
+
+def _matches_any(path: str, patterns: list[str]) -> bool:
+    normalized = path.replace("\\", "/")
+    return any(fnmatch.fnmatch(normalized, pattern.replace("\\", "/")) for pattern in patterns)
+
+
+def _is_test_file(path: str) -> bool:
+    normalized = path.replace("\\", "/")
+    name = PurePosixPath(normalized).name
+    return (
+        normalized.startswith("tests/")
+        or name.startswith("test_")
+        or name.endswith("_test.py")
+        or ".test." in name
+        or ".spec." in name
+    )

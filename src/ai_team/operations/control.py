@@ -75,18 +75,24 @@ class LongRunningController:
     def limits(self) -> OperationLimits:
         return self._limits
 
-    def record_cloud_usage(self, *, tokens: int, cost_usd: float) -> None:
+    def record_cloud_usage(
+        self, *, tokens: int, cost_usd: float, now: datetime | None = None
+    ) -> None:
         """Accumulate daily cloud usage counters used by the run gate."""
-        usage = self._read_json(self._usage_path)
+        current = self._as_utc(now or self._now())
+        usage = self._usage_for_day(current)
         usage["tokens"] = int(usage.get("tokens", 0)) + tokens
         usage["cost_usd"] = float(usage.get("cost_usd", 0.0)) + cost_usd
-        usage["updated_at"] = self._now().isoformat()
+        usage["date"] = current.date().isoformat()
+        usage["updated_at"] = current.isoformat()
         self._write_json(self._usage_path, usage)
 
-    def can_start_new_run(self, *, running_tasks: int, worktree_count: int) -> RunGate:
+    def can_start_new_run(
+        self, *, running_tasks: int, worktree_count: int, now: datetime | None = None
+    ) -> RunGate:
         """Return whether a new worker run may start under current limits."""
         reasons: list[str] = []
-        usage = self._read_json(self._usage_path)
+        usage = self._usage_for_day(self._as_utc(now or self._now()))
         tokens = int(usage.get("tokens", 0))
         cost = float(usage.get("cost_usd", 0.0))
 
@@ -94,7 +100,7 @@ class LongRunningController:
             reasons.append("stop requested")
         if running_tasks >= self._limits.max_parallel_tasks:
             reasons.append("parallel task limit reached")
-        if worktree_count > self._limits.max_worktrees:
+        if worktree_count >= self._limits.max_worktrees:
             reasons.append("worktree limit exceeded")
         if tokens > self._limits.daily_cloud_token_budget:
             reasons.append("token budget exceeded")
@@ -191,6 +197,12 @@ class LongRunningController:
         except (OSError, json.JSONDecodeError):
             return {}
         return data if isinstance(data, dict) else {}
+
+    def _usage_for_day(self, now: datetime) -> dict[str, Any]:
+        usage = self._read_json(self._usage_path)
+        if usage.get("date") != now.date().isoformat():
+            return {"date": now.date().isoformat(), "tokens": 0, "cost_usd": 0.0}
+        return usage
 
     @staticmethod
     def _write_json(path: Path, payload: dict[str, Any]) -> None:

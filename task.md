@@ -7,7 +7,7 @@ work progresses. Each slice maps to a section of
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done (acceptance criteria
 verified by machine checks, not self-report).
 
-**Current focus:** Slice 7 — Local Implementer. (Slices 0–6, 8–12 complete.)
+**Current focus:** Cross-cutting hardening. (Slices 0–12 complete.)
 
 > **Env note:** `uv` (`C:\Users\yuu18\.local\bin`) and **Ollama 0.30.11**
 > (`C:\Users\yuu18\AppData\Local\Programs\Ollama`) are installed; both are on the
@@ -122,12 +122,18 @@ verified by machine checks, not self-report).
   `ValidationReport`) + `tests/unit/test_validation_pipeline.py`. 131 tests pass;
   ruff + mypy --strict clean.
 
-### Slice 7 — Local Implementer  · Status: not started
-- [ ] Implementer role prompt; context limited to contract + related files
-- [ ] Output = unified diff; diff parser; allowed-files & size checks
-- [ ] `git apply --check` → apply to worktree → run validation pipeline → AgentResult
-- **Accept:** can't change forbidden files · unappliable diff → fail · no validation
-  pass → not done · detect deleted tests · max 2 retries
+### Slice 7 — Local Implementer  · Status: DONE ✅
+- [x] Implementer role prompt; context limited to contract + related files
+- [x] Output = unified diff; diff parser; allowed-files & size checks
+- [x] `git apply --check` → apply to worktree → run validation pipeline → AgentResult
+- [x] Retry loop with prior-failure feedback; bounded to at most two retries
+- **Accept:** ✅ can't change forbidden files · ✅ unappliable diff → fail · ✅ no validation
+  pass → not done · ✅ detect deleted tests · ✅ max 2 retries
+- **Code:** `src/ai_team/implementation/diff.py` (`parse_unified_diff`,
+  `enforce_diff_policy`), `src/ai_team/implementation/local.py` (`LocalImplementer`,
+  `ImplementerPatch`, `LocalImplementationResult`), `config/roles/implementer.md`,
+  and MCP implementation delegation in `src/ai_team/mcp/server.py`. 176 tests pass;
+  ruff + mypy --strict clean.
 
 ---
 
