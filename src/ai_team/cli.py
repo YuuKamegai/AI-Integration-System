@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from .domain.contract_history import ContractHistory
 from .domain.contract_loader import load_contract, write_template
+from .git.worktree import WorktreeError, WorktreeManager
 from .health import run_doctor
 from .orchestrator.policy import PolicyEngine
 from .settings import Settings
@@ -18,6 +19,8 @@ config_app = typer.Typer(help="Inspect configuration")
 app.add_typer(config_app, name="config")
 task_app = typer.Typer(help="Author and validate Task Contracts", no_args_is_help=True)
 app.add_typer(task_app, name="task")
+worktree_app = typer.Typer(help="Manage isolated git worktrees", no_args_is_help=True)
+app.add_typer(worktree_app, name="worktree")
 
 _CONFIG_DIR = Path("config")
 _CONTRACTS_DIR = Path(".ai-team/task-contracts")
@@ -94,6 +97,96 @@ def task_validate(
         raise typer.Exit(code=1)
 
     typer.echo("[OK] contract is valid")
+
+
+def _worktree_manager(repo: Path) -> WorktreeManager:
+    return WorktreeManager(repo)
+
+
+@worktree_app.command("create")
+def worktree_create(
+    task_id: str = typer.Argument(..., help="Task identifier, e.g. TASK-001"),
+    repo: Path = typer.Option(Path("."), "--repo", help="Repository root"),
+    base_branch: str | None = typer.Option(None, "--base-branch", help="Base branch/ref"),
+) -> None:
+    """Create .worktrees/TASK-ID on branch ai/TASK-ID."""
+    try:
+        info = _worktree_manager(repo).create(task_id, base_branch=base_branch)
+    except WorktreeError as exc:
+        typer.echo(f"[ERROR] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    typer.echo(f"[OK] created worktree: {info.path}")
+    typer.echo(f"task_id: {info.task_id}")
+    typer.echo(f"branch: {info.branch}")
+    typer.echo(f"base_branch: {info.base_branch}")
+    typer.echo(f"base_commit: {info.base_commit}")
+
+
+@worktree_app.command("status")
+def worktree_status(
+    task_id: str = typer.Argument(..., help="Task identifier, e.g. TASK-001"),
+    repo: Path = typer.Option(Path("."), "--repo", help="Repository root"),
+) -> None:
+    """Show dirty state, changed files and diff for a task worktree."""
+    try:
+        status = _worktree_manager(repo).status(task_id)
+    except WorktreeError as exc:
+        typer.echo(f"[ERROR] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    typer.echo(f"task_id: {status.task_id}")
+    typer.echo(f"dirty: {status.is_dirty}")
+    typer.echo("changed_files:")
+    for path in status.changed_files:
+        typer.echo(f"  - {path}")
+    if status.diff_text:
+        typer.echo("diff:")
+        typer.echo(status.diff_text)
+
+
+@worktree_app.command("list")
+def worktree_list(
+    repo: Path = typer.Option(Path("."), "--repo", help="Repository root"),
+) -> None:
+    """List task IDs with registered worktrees."""
+    try:
+        task_ids = _worktree_manager(repo).list()
+    except WorktreeError as exc:
+        typer.echo(f"[ERROR] {exc}")
+        raise typer.Exit(code=1) from exc
+    for task_id in sorted(task_ids):
+        typer.echo(task_id)
+
+
+@worktree_app.command("cleanup")
+def worktree_cleanup(
+    task_id: str = typer.Argument(..., help="Task identifier, e.g. TASK-001"),
+    repo: Path = typer.Option(Path("."), "--repo", help="Repository root"),
+    force: bool = typer.Option(False, "--force", help="Force-remove a dirty worktree"),
+) -> None:
+    """Remove a task worktree and its ai/TASK-ID branch."""
+    try:
+        _worktree_manager(repo).cleanup(task_id, force=force)
+    except WorktreeError as exc:
+        typer.echo(f"[ERROR] {exc}")
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"[OK] cleaned up worktree: {task_id}")
+
+
+@worktree_app.command("cleanup-orphans")
+def worktree_cleanup_orphans(
+    repo: Path = typer.Option(Path("."), "--repo", help="Repository root"),
+) -> None:
+    """Remove stale .worktrees/* directories no longer registered with git."""
+    try:
+        removed = _worktree_manager(repo).cleanup_orphans()
+    except WorktreeError as exc:
+        typer.echo(f"[ERROR] {exc}")
+        raise typer.Exit(code=1) from exc
+    for task_id in removed:
+        typer.echo(task_id)
+    typer.echo(f"[OK] removed {len(removed)} orphan worktree(s)")
 
 
 if __name__ == "__main__":

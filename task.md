@@ -7,7 +7,7 @@ work progresses. Each slice maps to a section of
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done (acceptance criteria
 verified by machine checks, not self-report).
 
-**Current focus:** Slice 4 — Git Worktree Manager. (Slices 0–3 complete.)
+**Current focus:** Slice 5 — Command Runner. (Slices 0–4 complete.)
 
 > **Env note:** `uv` (`C:\Users\yuu18\.local\bin`) and **Ollama 0.30.11**
 > (`C:\Users\yuu18\AppData\Local\Programs\Ollama`) are installed; both are on the
@@ -90,12 +90,16 @@ verified by machine checks, not self-report).
 
 ## Phase B — Limited Implementation
 
-### Slice 4 — Git Worktree Manager  · Status: not started
-- [ ] Git CLI wrapper; verify target is a git repo; verify base branch clean
-- [ ] `ai/TASK-ID` branch naming; create `.worktrees/TASK-ID`; record base commit
-- [ ] Post-run diff (incl. untracked); split success/failure cleanup; orphan cleanup
-- **Accept:** main dir untouched · reject duplicate Task ID · base commit recorded ·
-  detect out-of-worktree writes · manual recovery after crash
+### Slice 4 — Git Worktree Manager  · Status: DONE ✅
+- [x] Git CLI wrapper (`shell=False` argv); verify target is a git repo; verify base branch clean
+- [x] `ai/TASK-ID` branch naming; create `.worktrees/TASK-ID`; record base commit
+- [x] Post-run diff (incl. untracked); split success/failure cleanup; orphan cleanup
+- **Accept:** ✅ main dir untouched · ✅ reject duplicate Task ID · ✅ base commit recorded ·
+  ✅ detect out-of-worktree writes · ✅ manual recovery after crash
+- **Code:** `src/ai_team/git/worktree.py` (`WorktreeManager`, `WorktreeInfo`,
+  `WorktreeStatus`, `WorktreeError`), `cli.py` (`worktree create`, `worktree status`,
+  `worktree list`, `worktree cleanup`, `worktree cleanup-orphans`) +
+  `tests/integration/test_worktree.py`. 115 tests pass; ruff + mypy --strict clean.
 
 ### Slice 5 — Command Runner  · Status: not started
 - [ ] `shell=False` runner; command allowlist; cwd restricted to worktree
