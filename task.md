@@ -7,7 +7,7 @@ work progresses. Each slice maps to a section of
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done (acceptance criteria
 verified by machine checks, not self-report).
 
-**Current focus:** Slice 3 — Read-only Agents. (Slices 0–2 complete.)
+**Current focus:** Slice 4 — Git Worktree Manager. (Slices 0–3 complete.)
 
 > **Env note:** `uv` (`C:\Users\yuu18\.local\bin`) and **Ollama 0.30.11**
 > (`C:\Users\yuu18\AppData\Local\Programs\Ollama`) are installed; both are on the
@@ -67,15 +67,20 @@ verified by machine checks, not self-report).
   `cli.py` (`task init|validate`). `config/policies.yaml` gained
   `execution.allowed_commands`. 64 tests pass; ruff + mypy --strict clean.
 
-### Slice 3 — Read-only Agents  · Status: not started
-- [ ] Common agent interface; role prompts as Markdown in `config/roles/`
-- [ ] `repository-scout` (file list from git/fs, NOT LLM); chunk large files
-- [ ] `log-analyst` (test-log summary, error classification)
-- [ ] `reviewer` (first-pass diff review)
-- [ ] Structured JSON results; per-agent max input size; eval data saved
+### Slice 3 — Read-only Agents  · Status: DONE ✅
+- [x] Common agent interface; role prompts as Markdown in `config/roles/`
+- [x] `repository-scout` (file list from git/fs, NOT LLM); chunk large files
+- [x] `log-analyst` (test-log summary, error classification)
+- [x] `reviewer` (first-pass diff review)
+- [x] Structured JSON results; per-agent max input size; eval data saved
 - **MVP scope:** `repository_scout`, `summarize_test_failure`, `review_diff`
-- **Accept:** agents don't write files · candidate files exist · detect nonexistent
-  files in output · return summaries not full logs · record result variance
+- **Accept:** ✅ agents don't write files · ✅ candidate files exist · ✅ detect nonexistent
+  files in output · ✅ return summaries not full logs · ✅ record result variance
+- **Code:** `agents/base.py` (`ReadOnlyAgent` pipeline), `agents/read_only.py`
+  (`repository_scout`, `summarize_test_failure`, `review_diff`), `agents/roles.py`
+  (Markdown role-prompt loader), `agents/schemas.py`, `agents/file_lister.py`
+  (deterministic), `agents/eval.py` (result-variance recording),
+  `agents/settings.py` + `config/agents.yaml`. 102 tests pass; ruff + mypy --strict clean.
 
 > **Checkpoint:** After Slice 3, deploy on a real project and evaluate local-model
 > accuracy, speed, context limits, summary quality. Improve role prompts / input
