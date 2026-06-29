@@ -7,7 +7,7 @@ work progresses. Each slice maps to a section of
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done (acceptance criteria
 verified by machine checks, not self-report).
 
-**Current focus:** Slice 5 — Command Runner. (Slices 0–4 complete.)
+**Current focus:** Slice 6 — Validation Pipeline. (Slices 0–5 complete.)
 
 > **Env note:** `uv` (`C:\Users\yuu18\.local\bin`) and **Ollama 0.30.11**
 > (`C:\Users\yuu18\AppData\Local\Programs\Ollama`) are installed; both are on the
@@ -101,12 +101,15 @@ verified by machine checks, not self-report).
   `worktree list`, `worktree cleanup`, `worktree cleanup-orphans`) +
   `tests/integration/test_worktree.py`. 115 tests pass; ruff + mypy --strict clean.
 
-### Slice 5 — Command Runner  · Status: not started
-- [ ] `shell=False` runner; command allowlist; cwd restricted to worktree
-- [ ] Filtered env; timeout + process-tree kill; max output size
-- [ ] Output to file, summary to LLM; record exit code & duration
-- **Accept:** no non-allowlisted commands · no cwd outside worktree · reliable
-  timeout stop · stdout/stderr separated · `.env` never passed to LLM
+### Slice 5 — Command Runner  · Status: DONE ✅
+- [x] `shell=False` runner; command allowlist; cwd restricted to worktree
+- [x] Filtered env; timeout + process-tree kill; max output size
+- [x] Output to file, summary to LLM; record exit code & duration
+- **Accept:** ✅ no non-allowlisted commands · ✅ no cwd outside worktree · ✅ reliable
+  timeout stop · ✅ stdout/stderr separated · ✅ `.env` never passed to LLM env
+- **Code:** `src/ai_team/execution/command_runner.py` (`CommandRunner`,
+  `CommandRunResult`, `CommandRunnerError`) + `tests/unit/test_command_runner.py`.
+  122 tests pass; ruff + mypy --strict clean.
 
 ### Slice 6 — Validation Pipeline  · Status: not started
 - [ ] Validator interface; ordered: boundary → changed-files → diff-size →
