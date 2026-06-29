@@ -38,8 +38,10 @@ risk:
 
 validation:
   require:
+    - worktree_boundary
     - changed_files_policy
     - diff_size_policy
+    - forbidden_pattern
     - lint
     - typecheck
     - unit_tests

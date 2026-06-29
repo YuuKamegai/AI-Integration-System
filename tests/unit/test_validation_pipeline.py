@@ -271,3 +271,10 @@ def test_from_config_dir_uses_required_validators_from_policy(tmp_path: Path) ->
 
     assert report.ok is False
     assert report.missing_required == ["unit_tests"]
+
+
+def test_default_policy_requires_safety_validators() -> None:
+    data = yaml.safe_load(Path("config/policies.yaml").read_text(encoding="utf-8"))
+    required = set(data["validation"]["require"])
+
+    assert {"worktree_boundary", "forbidden_pattern"} <= required

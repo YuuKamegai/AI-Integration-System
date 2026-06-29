@@ -9,6 +9,7 @@ before any local changes are attempted.
 from __future__ import annotations
 
 import shlex
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -198,7 +199,7 @@ class McpToolService:
                 "task_id": contract.task_id,
                 "reasons": report.risk.reasons,
             }
-        worktree = Path(worktree_path) if worktree_path else Path(contract.repository.path)
+        worktree = self._implementation_worktree(contract, worktree_path)
         runner = CommandRunner.from_config_dir(
             config_dir=self._config_dir,
             worktree_root=worktree,
@@ -247,6 +248,82 @@ class McpToolService:
         ):
             raise ValueError(f"path is outside allowed MCP input roots: {raw_path}")
         return path.read_text(encoding="utf-8")
+
+    def _implementation_worktree(self, contract: Any, raw_worktree_path: str | None) -> Path:
+        repo_root = Path(contract.repository.path).resolve()
+        if raw_worktree_path is None:
+            return repo_root
+
+        worktree = Path(raw_worktree_path).resolve()
+        if worktree == repo_root:
+            return worktree
+
+        worktree_top_level = self._git_top_level(worktree)
+        if worktree_top_level != worktree:
+            raise ValueError(
+                "worktree_path must be the repository root or a registered worktree root: "
+                f"{raw_worktree_path}"
+            )
+
+        repo_common_dir = self._git_common_dir(repo_root)
+        worktree_common_dir = self._git_common_dir(worktree)
+        registered_worktrees = self._registered_worktree_roots(repo_root)
+        if worktree_common_dir == repo_common_dir and worktree in registered_worktrees:
+            return worktree
+        raise ValueError(
+            "worktree_path must be the repository root or a registered worktree root: "
+            f"{raw_worktree_path}"
+        )
+
+    @staticmethod
+    def _registered_worktree_roots(repo_root: Path) -> set[Path]:
+        result = subprocess.run(
+            ["git", "worktree", "list", "--porcelain"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        if result.returncode != 0:
+            detail = result.stderr.strip() or result.stdout.strip()
+            raise ValueError(f"cannot list git worktrees for {repo_root}: {detail}")
+        roots: set[Path] = set()
+        for line in result.stdout.splitlines():
+            if line.startswith("worktree "):
+                roots.add(Path(line.removeprefix("worktree ")).resolve())
+        return roots
+
+    @staticmethod
+    def _git_top_level(path: Path) -> Path:
+        result = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=path,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        if result.returncode != 0:
+            detail = result.stderr.strip() or result.stdout.strip()
+            raise ValueError(f"not a git worktree: {path} ({detail})")
+        return Path(result.stdout.strip()).resolve()
+
+    @staticmethod
+    def _git_common_dir(path: Path) -> Path:
+        result = subprocess.run(
+            ["git", "rev-parse", "--git-common-dir"],
+            cwd=path,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        if result.returncode != 0:
+            detail = result.stderr.strip() or result.stdout.strip()
+            raise ValueError(f"not a git worktree: {path} ({detail})")
+        raw = Path(result.stdout.strip())
+        return raw.resolve() if raw.is_absolute() else (path / raw).resolve()
 
     @staticmethod
     def _is_relative_to(path: Path, parent: Path) -> bool:

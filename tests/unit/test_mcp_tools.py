@@ -259,6 +259,97 @@ def test_low_risk_implementation_runs_local_implementer(tmp_path: Path) -> None:
     assert (repo / "app.py").read_text(encoding="utf-8") == "print('y')\n"
 
 
+def test_local_implementation_accepts_registered_worktree_root(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    linked = tmp_path / "linked"
+    init_git_repo(repo)
+    run_git(repo, "worktree", "add", "-b", "task-1000", str(linked))
+    config_dir = tmp_path / "config"
+    write_minimal_config(config_dir)
+    contract_path = tmp_path / "contract.yaml"
+    write_contract(contract_path, repo)
+
+    result = make_service_with_config(tmp_path, config_dir).delegate_local_implementation(
+        str(contract_path),
+        worktree_path=str(linked),
+    )
+
+    assert result["ok"] is True
+    assert (linked / "app.py").read_text(encoding="utf-8") == "print('y')\n"
+    assert (repo / "app.py").read_text(encoding="utf-8") == "print('x')\n"
+
+
+def test_local_implementation_rejects_repo_subdirectory_worktree_path(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    init_git_repo(repo)
+    subdir = repo / "src"
+    subdir.mkdir()
+    config_dir = tmp_path / "config"
+    write_minimal_config(config_dir)
+    contract_path = tmp_path / "contract.yaml"
+    write_contract(contract_path, repo)
+
+    try:
+        make_service_with_config(tmp_path, config_dir).delegate_local_implementation(
+            str(contract_path),
+            worktree_path=str(subdir),
+        )
+    except ValueError as exc:
+        assert "repository root or a registered worktree root" in str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("expected subdirectory worktree_path to be rejected")
+
+    assert (repo / "app.py").read_text(encoding="utf-8") == "print('x')\n"
+
+
+def test_local_implementation_rejects_registered_worktree_subdirectory(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    linked = tmp_path / "linked"
+    init_git_repo(repo)
+    run_git(repo, "worktree", "add", "-b", "task-1000", str(linked))
+    subdir = linked / "src"
+    subdir.mkdir()
+    config_dir = tmp_path / "config"
+    write_minimal_config(config_dir)
+    contract_path = tmp_path / "contract.yaml"
+    write_contract(contract_path, repo)
+
+    try:
+        make_service_with_config(tmp_path, config_dir).delegate_local_implementation(
+            str(contract_path),
+            worktree_path=str(subdir),
+        )
+    except ValueError as exc:
+        assert "repository root or a registered worktree root" in str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("expected registered worktree subdirectory to be rejected")
+
+    assert (linked / "app.py").read_text(encoding="utf-8") == "print('x')\n"
+
+
+def test_local_implementation_rejects_unrelated_worktree_path(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    other = tmp_path / "other"
+    init_git_repo(repo)
+    init_git_repo(other)
+    config_dir = tmp_path / "config"
+    write_minimal_config(config_dir)
+    contract_path = tmp_path / "contract.yaml"
+    write_contract(contract_path, repo)
+
+    try:
+        make_service_with_config(tmp_path, config_dir).delegate_local_implementation(
+            str(contract_path),
+            worktree_path=str(other),
+        )
+    except ValueError as exc:
+        assert "repository root or a registered worktree root" in str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("expected unrelated worktree_path to be rejected")
+
+    assert (other / "app.py").read_text(encoding="utf-8") == "print('x')\n"
+
+
 def test_local_implementation_maps_contract_commands_to_required_validators(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
