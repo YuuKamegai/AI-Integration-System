@@ -1,0 +1,23 @@
+{
+  "mcpServers": {
+    "ai-team-local": {
+      "command": "uv",
+      "args": [
+        "--directory",
+        "C:\\Users\\yuu18\\ai-agent-integration",
+        "run",
+        "ai-team",
+        "mcp",
+        "serve",
+        "--config-dir",
+        "config",
+        "--roles-dir",
+        "config/roles",
+        "--reports-dir",
+        ".ai-team/reports",
+        "--db",
+        ".ai-team/ai_team.db"
+      ]
+    }
+  }
+}

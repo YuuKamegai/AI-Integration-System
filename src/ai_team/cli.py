@@ -11,6 +11,8 @@ from .domain.contract_history import ContractHistory
 from .domain.contract_loader import load_contract, write_template
 from .git.worktree import WorktreeError, WorktreeManager
 from .health import run_doctor
+from .mcp.server import McpToolService
+from .mcp.stdio import McpStdioServer
 from .orchestrator.policy import PolicyEngine
 from .operations.control import LongRunningController
 from .persistence.repository import PersistentOrchestratorStore
@@ -27,6 +29,8 @@ worktree_app = typer.Typer(help="Manage isolated git worktrees", no_args_is_help
 app.add_typer(worktree_app, name="worktree")
 metrics_app = typer.Typer(help="Inspect optimization metrics", no_args_is_help=True)
 app.add_typer(metrics_app, name="metrics")
+mcp_app = typer.Typer(help="Run MCP transports for local supervisors", no_args_is_help=True)
+app.add_typer(mcp_app, name="mcp")
 
 _CONFIG_DIR = Path("config")
 _CONTRACTS_DIR = Path(".ai-team/task-contracts")
@@ -160,6 +164,30 @@ def stop(
         typer.echo(f"recovered: {task_id}")
     for task_id in result.orphan_worktrees:
         typer.echo(f"orphan-worktree: {task_id}")
+
+
+@mcp_app.command("serve")
+def mcp_serve(
+    config_dir: Path = typer.Option(Path("config"), "--config-dir", help="Config directory"),
+    roles_dir: Path = typer.Option(Path("config/roles"), "--roles-dir", help="Role prompt directory"),
+    reports_dir: Path = typer.Option(
+        Path(".ai-team/reports"), "--reports-dir", help="MCP reports/audit directory"
+    ),
+    db: Path = typer.Option(Path(".ai-team/ai_team.db"), "--db", help="Orchestrator SQLite DB"),
+) -> None:
+    """Run the ai-team MCP server over stdio for Codex/Claude."""
+
+    def build_service() -> McpToolService:
+        store = PersistentOrchestratorStore(db)
+        store.init_db()
+        return McpToolService(
+            config_dir=config_dir,
+            roles_dir=roles_dir,
+            reports_dir=reports_dir,
+            store=store,
+        )
+
+    McpStdioServer(build_service).serve()
 
 
 @worktree_app.command("create")

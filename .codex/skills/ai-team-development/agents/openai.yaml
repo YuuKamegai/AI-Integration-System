@@ -1,0 +1,4 @@
+interface:
+  display_name: "AI Team Development"
+  short_description: "Run Codex as a supervised AI coding team."
+  default_prompt: "Use $ai-team-development to plan, split, delegate, validate, and supervise this development task."
