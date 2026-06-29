@@ -7,7 +7,7 @@ work progresses. Each slice maps to a section of
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done (acceptance criteria
 verified by machine checks, not self-report).
 
-**Current focus:** Slice 12 — Optimization. (Slices 0–6, 8–11 complete; Slice 7 deferred.)
+**Current focus:** Slice 7 — Local Implementer. (Slices 0–6, 8–12 complete.)
 
 > **Env note:** `uv` (`C:\Users\yuu18\.local\bin`) and **Ollama 0.30.11**
 > (`C:\Users\yuu18\AppData\Local\Programs\Ollama`) are installed; both are on the
@@ -181,12 +181,16 @@ verified by machine checks, not self-report).
   `OperationLimits`) + `cli.py` (`stop --force`) + `tests/unit/test_operations.py`.
   162 tests pass; ruff + mypy --strict clean.
 
-### Slice 12 — Optimization  · Status: not started
-- [ ] Metrics schema; task tagging; per-model success rates; escalation-reason rollup
-- [ ] Token-savings estimate; human-fix volume; dashboard; routing rules in YAML;
+### Slice 12 — Optimization  · Status: DONE ✅
+- [x] Metrics schema; task tagging; per-model success rates; escalation-reason rollup
+- [x] Token-savings estimate; human-fix volume; dashboard; routing rules in YAML;
       A/B test; auto-disable low-quality models
-- **Accept:** view per-model success · track cloud tokens · evaluate net local
-  savings · auto-stop on failure-rate spike · routing changes need no code edits
+- **Accept:** ✅ view per-model success · ✅ track cloud tokens · ✅ evaluate net local
+  savings · ✅ auto-stop on failure-rate spike · ✅ routing changes need no code edits
+- **Code:** `src/ai_team/telemetry/optimization.py` (`OptimizationReporter`,
+  `RoutingOptimizer`, dashboard schemas), `cli.py` (`metrics dashboard`),
+  `config/models.yaml` (`optimization` routing knobs) + `tests/unit/test_optimization.py`.
+  167 tests pass; ruff + mypy --strict clean.
 
 ---
 

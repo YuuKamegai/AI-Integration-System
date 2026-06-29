@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 
 from ai_team.domain import TaskContract, ValidationResult, ValidationStatus
 from ai_team.persistence.repository import PersistenceError, PersistentOrchestratorStore
@@ -48,6 +48,40 @@ def test_sqlite_schema_has_expected_tables(tmp_path: Path) -> None:
     tables = set(inspect(store.engine).get_table_names())
 
     assert {"tasks", "attempts", "validation_runs"} <= tables
+
+
+def test_init_db_migrates_task_tags_column(tmp_path: Path) -> None:
+    store = PersistentOrchestratorStore(tmp_path / "state.db")
+    with store.engine.begin() as connection:
+        connection.execute(
+            text(
+                """
+                CREATE TABLE tasks (
+                    id VARCHAR(128) PRIMARY KEY,
+                    title VARCHAR(256) NOT NULL,
+                    status VARCHAR(64) NOT NULL,
+                    priority INTEGER NOT NULL,
+                    parent_id VARCHAR(128),
+                    dependency_ids JSON,
+                    assigned_role VARCHAR(128) NOT NULL,
+                    assigned_model VARCHAR(256),
+                    contract_hash VARCHAR(64) NOT NULL,
+                    base_commit VARCHAR(128),
+                    worktree_path TEXT,
+                    checkpoint_path TEXT,
+                    locked_by VARCHAR(256),
+                    locked_at DATETIME,
+                    created_at DATETIME NOT NULL,
+                    updated_at DATETIME NOT NULL
+                )
+                """
+            )
+        )
+
+    store.init_db()
+
+    columns = {column["name"] for column in inspect(store.engine).get_columns("tasks")}
+    assert "tags" in columns
 
 
 def test_create_and_load_task(tmp_path: Path) -> None:

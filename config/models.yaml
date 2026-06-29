@@ -26,3 +26,10 @@ routing:
   implementer_low_risk: local_default
   implementer_high_risk: cloud_implementer
   architecture: cloud_planner
+
+optimization:
+  cloud_cost_per_1k_tokens_usd: 0.02
+  local_cost_per_1k_tokens_usd: 0.0
+  min_attempts_for_disable: 10
+  failure_rate_disable_threshold: 0.8
+  ab_tests: {}

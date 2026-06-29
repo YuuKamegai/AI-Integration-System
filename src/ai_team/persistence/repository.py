@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import Engine, create_engine, select
+from sqlalchemy import Engine, create_engine, inspect, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..domain import TaskContract, ValidationResult
@@ -32,6 +32,7 @@ class TaskSnapshot(BaseModel):
     dependency_ids: list[str]
     assigned_role: str
     assigned_model: str | None = None
+    tags: list[str]
     contract_hash: str
     base_commit: str | None = None
     worktree_path: str | None = None
@@ -106,6 +107,7 @@ class PersistentOrchestratorStore:
 
     def init_db(self) -> None:
         Base.metadata.create_all(self.engine)
+        self._migrate_schema()
 
     def create_task(
         self,
@@ -117,6 +119,7 @@ class PersistentOrchestratorStore:
         assigned_model: str | None = None,
         base_commit: str | None = None,
         worktree_path: str | None = None,
+        tags: list[str] | None = None,
     ) -> TaskSnapshot:
         with self._session_factory.begin() as session:
             if session.get(TaskModel, contract.task_id) is not None:
@@ -130,6 +133,7 @@ class PersistentOrchestratorStore:
                 dependency_ids=list(dependency_ids or []),
                 assigned_role=contract.role.value,
                 assigned_model=assigned_model,
+                tags=self._task_tags(contract, assigned_model=assigned_model, tags=tags),
                 contract_hash=contract.content_hash(),
                 base_commit=base_commit,
                 worktree_path=worktree_path,
@@ -142,6 +146,11 @@ class PersistentOrchestratorStore:
         with self._session_factory() as session:
             task = session.get(TaskModel, task_id)
             return self._task_snapshot(task) if task is not None else None
+
+    def tasks(self) -> list[TaskSnapshot]:
+        with self._session_factory() as session:
+            rows = session.scalars(select(TaskModel).order_by(TaskModel.created_at.asc())).all()
+            return [self._task_snapshot(row) for row in rows]
 
     def transition_task(self, task_id: str, new_status: TaskStatus) -> TaskSnapshot:
         with self._session_factory.begin() as session:
@@ -231,6 +240,13 @@ class PersistentOrchestratorStore:
             ).all()
             return [self._attempt_snapshot(row) for row in rows]
 
+    def all_attempts(self) -> list[AttemptSnapshot]:
+        with self._session_factory() as session:
+            rows = session.scalars(
+                select(AttemptModel).order_by(AttemptModel.finished_at.asc(), AttemptModel.id.asc())
+            ).all()
+            return [self._attempt_snapshot(row) for row in rows]
+
     def record_validation_result(
         self,
         task_id: str,
@@ -266,6 +282,16 @@ class PersistentOrchestratorStore:
         shutil.copy2(self._db_path, target_path)
         return target_path
 
+    def _migrate_schema(self) -> None:
+        """Apply tiny forward-only SQLite migrations until a real migrator exists."""
+        inspector = inspect(self.engine)
+        if "tasks" not in inspector.get_table_names():
+            return
+        task_columns = {column["name"] for column in inspector.get_columns("tasks")}
+        if "tags" not in task_columns:
+            with self.engine.begin() as connection:
+                connection.execute(text("ALTER TABLE tasks ADD COLUMN tags JSON DEFAULT '[]'"))
+
     def _dependencies_complete(self, session: Session, dependency_ids: list[str]) -> bool:
         for dependency_id in dependency_ids:
             dep = session.get(TaskModel, dependency_id)
@@ -281,6 +307,20 @@ class PersistentOrchestratorStore:
         return task
 
     @staticmethod
+    def _task_tags(
+        contract: TaskContract, *, assigned_model: str | None, tags: list[str] | None
+    ) -> list[str]:
+        result = [
+            f"role:{contract.role.value}",
+            f"risk:{contract.risk.level.value}",
+            *contract.risk.categories,
+        ]
+        if assigned_model:
+            result.append(f"model:{assigned_model}")
+        result.extend(tags or [])
+        return sorted(set(result))
+
+    @staticmethod
     def _task_snapshot(task: TaskModel) -> TaskSnapshot:
         return TaskSnapshot(
             task_id=task.id,
@@ -291,6 +331,7 @@ class PersistentOrchestratorStore:
             dependency_ids=list(task.dependency_ids),
             assigned_role=task.assigned_role,
             assigned_model=task.assigned_model,
+            tags=list(task.tags or []),
             contract_hash=task.contract_hash,
             base_commit=task.base_commit,
             worktree_path=task.worktree_path,

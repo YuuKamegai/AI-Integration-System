@@ -46,6 +46,7 @@ class TaskModel(Base):
     dependency_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
     assigned_role: Mapped[str] = mapped_column(String(128))
     assigned_model: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list)
     contract_hash: Mapped[str] = mapped_column(String(64), index=True)
     base_commit: Mapped[str | None] = mapped_column(String(128), nullable=True)
     worktree_path: Mapped[str | None] = mapped_column(Text, nullable=True)

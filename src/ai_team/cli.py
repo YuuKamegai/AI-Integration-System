@@ -15,6 +15,8 @@ from .orchestrator.policy import PolicyEngine
 from .operations.control import LongRunningController
 from .persistence.repository import PersistentOrchestratorStore
 from .settings import Settings
+from .settings import load_config
+from .telemetry.optimization import OptimizationConfig, OptimizationReporter
 
 app = typer.Typer(help="AI Coding Team orchestrator CLI", no_args_is_help=True)
 config_app = typer.Typer(help="Inspect configuration")
@@ -23,6 +25,8 @@ task_app = typer.Typer(help="Author and validate Task Contracts", no_args_is_hel
 app.add_typer(task_app, name="task")
 worktree_app = typer.Typer(help="Manage isolated git worktrees", no_args_is_help=True)
 app.add_typer(worktree_app, name="worktree")
+metrics_app = typer.Typer(help="Inspect optimization metrics", no_args_is_help=True)
+app.add_typer(metrics_app, name="metrics")
 
 _CONFIG_DIR = Path("config")
 _CONTRACTS_DIR = Path(".ai-team/task-contracts")
@@ -103,6 +107,37 @@ def task_validate(
 
 def _worktree_manager(repo: Path) -> WorktreeManager:
     return WorktreeManager(repo)
+
+
+@metrics_app.command("dashboard")
+def metrics_dashboard(
+    db: Path = typer.Option(Path(".ai-team/ai_team.db"), "--db", help="Orchestrator SQLite DB"),
+    config_dir: Path = typer.Option(Path("config"), "--config-dir", help="Config directory"),
+) -> None:
+    """Show model success rates, cloud-token usage and savings estimates."""
+    store = PersistentOrchestratorStore(db)
+    store.init_db()
+    config = OptimizationConfig.model_validate(load_config(config_dir).models)
+    dashboard = OptimizationReporter(store, config).build_dashboard()
+
+    typer.echo(f"total_attempts={dashboard.total_attempts}")
+    typer.echo(f"cloud_tokens={dashboard.cloud_tokens}")
+    typer.echo(f"local_tokens={dashboard.local_tokens}")
+    typer.echo(f"estimated_net_savings_usd={dashboard.token_savings.estimated_net_savings_usd:.6f}")
+    typer.echo("models:")
+    for model, stats in sorted(dashboard.model_stats.items()):
+        typer.echo(
+            f"  {model}: attempts={stats.attempts} success_rate={stats.success_rate:.2f} "
+            f"tokens={stats.total_tokens}"
+        )
+    if dashboard.auto_disabled_models:
+        typer.echo("auto_disabled_models:")
+        for model in dashboard.auto_disabled_models:
+            typer.echo(f"  - {model}")
+    if dashboard.auto_stop_reasons:
+        typer.echo("auto_stop_reasons:")
+        for reason in dashboard.auto_stop_reasons:
+            typer.echo(f"  - {reason}")
 
 
 @app.command("stop")
