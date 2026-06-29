@@ -7,7 +7,7 @@ work progresses. Each slice maps to a section of
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done (acceptance criteria
 verified by machine checks, not self-report).
 
-**Current focus:** Slice 7 — Local Implementer. (Slices 0–6 complete.)
+**Current focus:** Slice 10 — Claude / Codex / MCP Integration. (Slices 0–6 and 8 complete; Slice 7 deferred.)
 
 > **Env note:** `uv` (`C:\Users\yuu18\.local\bin`) and **Ollama 0.30.11**
 > (`C:\Users\yuu18\AppData\Local\Programs\Ollama`) are installed; both are on the
@@ -133,13 +133,16 @@ verified by machine checks, not self-report).
 
 ## Phase C — Auto-escalation
 
-### Slice 8 — Retry and Escalation  · Status: not started
-- [ ] Failure taxonomy; retryable errors; prevent identical retries
-- [ ] Add prior-failure summary on retry; enforce max attempts
-- [ ] Cloud escalation payload (compressed); pre-implementation escalation for
+### Slice 8 — Retry and Escalation  · Status: DONE ✅
+- [x] Failure taxonomy; retryable errors; prevent identical retries
+- [x] Add prior-failure summary on retry; enforce max attempts
+- [x] Cloud escalation payload (compressed); pre-implementation escalation for
       high-risk; human-approval-pending state; persist escalation reason
-- **Accept:** no infinite retry · escalate on repeated failure · no full logs to
-  cloud · high-risk not auto-merged · restore approval-pending state
+- **Accept:** ✅ no infinite retry · ✅ escalate on repeated failure · ✅ no full logs to
+  cloud · ✅ high-risk not auto-merged · ✅ restore approval-pending state
+- **Code:** `src/ai_team/orchestrator/escalation.py` (`EscalationManager`,
+  `AttemptRecord`, `RetryDecision`, `EscalationPayload`, `ApprovalState`) +
+  `tests/unit/test_escalation.py`. 139 tests pass; ruff + mypy --strict clean.
 
 ### Slice 10 — Claude / Codex / MCP Integration  · Status: not started
 - [ ] Minimal MCP server (read-only tools first): `delegate_local_readonly`,
