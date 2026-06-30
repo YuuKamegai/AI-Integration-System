@@ -8,12 +8,27 @@ work progresses. Each slice maps to a section of
 verified by machine checks, not self-report).
 
 **Current focus:** Cross-cutting hardening complete. (Slices 0–12 complete.)
+End-to-end delegation validated on a live local model (see note below).
 
 > **Env note:** `uv` (`C:\Users\yuu18\.local\bin`) and **Ollama 0.30.11**
 > (`C:\Users\yuu18\AppData\Local\Programs\Ollama`) are installed; both are on the
 > persistent User PATH. Python is provided by uv (CPython 3.14). `ai-team doctor`
-> reports all-green (python/git/ollama). **No model pulled yet** — pull a coding
-> model (e.g. `ollama pull qwen2.5-coder:7b`) before exercising Slice 1 end-to-end.
+> reports all-green (python/git/ollama). Coding model **`qwen2.5-coder:7b` is
+> pulled** and exercised end-to-end.
+
+> **End-to-end validation (2026-06-30):** One real task was run through the actual
+> supervisor path (`McpToolService.delegate_local_implementation`) against live
+> Ollama `qwen2.5-coder:7b`: a `gcd()` implementation in a throwaway target repo +
+> isolated linked worktree. Completed on attempt 1 with all required validators
+> green (worktree_boundary, changed_files_policy, diff_size_policy,
+> forbidden_pattern, lint, typecheck, unit_tests). Code generation ran locally in
+> ~1k tokens at $0; cloud only authored the contract and read the PASS verdict —
+> the token-offload design works as intended. Two fixes landed from this run: the
+> implementer now applies diffs with `git apply --recount` and its role prompt
+> includes an explicit unified-diff format example, because the 7B model produces
+> correct code/context but miscounts `@@` hunk headers (was rejected as "corrupt
+> patch" before the fix). The guardrails also correctly refused to mark the
+> pre-fix, non-applying diffs as success.
 
 ---
 
