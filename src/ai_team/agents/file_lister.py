@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ..fsguard import escapes_root
 from .settings import AgentSettings
 
 
@@ -24,6 +25,10 @@ def list_files(root: Path, settings: AgentSettings) -> list[str]:
 
     for path in root.rglob("*"):
         if not path.is_file():
+            continue
+        # Never enumerate files reached via a symlink that escapes the root
+        # (a leaf link or a symlinked directory pointing outside).
+        if path.is_symlink() or escapes_root(path, root):
             continue
         rel_parts = path.relative_to(root).parts
         # skip if any path segment is hidden, a secret, or an excluded dir

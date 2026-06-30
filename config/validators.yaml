@@ -14,15 +14,14 @@ command_allowlist:
   - node
 
 # Forbidden source patterns the Validation Pipeline (Slice 6) rejects.
+# Matched as regular expressions against *added* diff lines only. Existing-test
+# deletion is enforced separately in implementation/diff.py (_is_test_file).
 forbidden_patterns:
-  - pytest.skip
-  - "@unittest.skip"
-  - xfail
-  - "coverage threshold lowered"
-  - "existing test deletion"
-  - "unconditional auth bypass"
-  - "swallowed exception"
-  - "hardcoded api key"
+  - "pytest\\.skip"
+  - "@unittest\\.skip"
+  - "\\bxfail\\b"
+  - "(?i)(api[_-]?key|secret|token|password)\\s*[:=]\\s*[\"'][^\"']+[\"']"
+  - "(?i)except[^\\n:]*:\\s*pass"
 
 # Validation step order (deterministic). Source: §14.
 pipeline_order:

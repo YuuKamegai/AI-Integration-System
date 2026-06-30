@@ -14,6 +14,22 @@ from ..domain import TaskContract
 _DIFF_GIT_RE = re.compile(r"^diff --git\s+(.+?)\s+(.+)$")
 
 
+def count_changed_diff_lines(diff_text: str) -> int:
+    """Count added/removed lines in a unified diff, excluding file headers.
+
+    Shared by the diff policy check and the validation pipeline so a single
+    definition decides diff size everywhere. ``+++``/``---`` file headers are
+    excluded; ``@@`` hunk headers and context lines are not counted.
+    """
+    count = 0
+    for line in diff_text.splitlines():
+        if line.startswith(("+++", "---")):
+            continue
+        if line.startswith(("+", "-")):
+            count += 1
+    return count
+
+
 class DiffPolicyError(Exception):
     """Raised when a model-produced diff violates local implementation policy."""
 
@@ -35,7 +51,6 @@ def parse_unified_diff(diff_text: str) -> ParsedDiff:
 
     changed: set[str] = set()
     deleted: set[str] = set()
-    changed_lines = 0
     previous_minus: str | None = None
 
     for line in diff_text.splitlines():
@@ -58,11 +73,6 @@ def parse_unified_diff(diff_text: str) -> ParsedDiff:
             previous_minus = None
             continue
 
-        if line.startswith(("++", "--")):
-            continue
-        if line.startswith(("+", "-")):
-            changed_lines += 1
-
     if not changed and not deleted:
         raise DiffPolicyError("diff contains no changed file headers")
     for path in changed | deleted:
@@ -70,7 +80,7 @@ def parse_unified_diff(diff_text: str) -> ParsedDiff:
     return ParsedDiff(
         changed_files=sorted(changed | deleted),
         deleted_files=sorted(deleted),
-        changed_lines=changed_lines,
+        changed_lines=count_changed_diff_lines(diff_text),
     )
 
 

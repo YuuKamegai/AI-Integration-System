@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..agents.base import StructuredGateway, cap_text
 from ..agents.gateway import GatewayError
 from ..agents.roles import load_role_prompt
+from ..fsguard import escapes_root
 from ..domain import AgentResult, TaskContract
 from ..domain.enums import Role
 from ..validation.pipeline import ValidationPipeline, ValidationReport
@@ -164,6 +165,10 @@ class LocalImplementer:
         forbidden = contract.forbidden_files
         for path in sorted(p for p in worktree.rglob("*") if p.is_file()):
             rel = path.relative_to(worktree).as_posix()
+            # Never read a file reached via a symlink escaping the worktree;
+            # a planted link could leak secrets from outside into the prompt.
+            if path.is_symlink() or escapes_root(path, worktree):
+                continue
             if self._is_hidden_or_binary_candidate(rel):
                 continue
             if forbidden and self._matches_any(rel, forbidden):

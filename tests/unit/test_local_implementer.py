@@ -11,7 +11,12 @@ import pytest
 from ai_team.agents.gateway import GatewayResponse, TokenUsage
 from ai_team.domain import TaskContract
 from ai_team.implementation import ImplementerPatch, LocalImplementer
-from ai_team.implementation.diff import DiffPolicyError, enforce_diff_policy, parse_unified_diff
+from ai_team.implementation.diff import (
+    DiffPolicyError,
+    count_changed_diff_lines,
+    enforce_diff_policy,
+    parse_unified_diff,
+)
 from ai_team.validation.pipeline import ValidationPipeline
 
 
@@ -101,6 +106,33 @@ def make_pipeline(repo: Path, reports: Path, contract: TaskContract) -> Validati
 
 def patch(diff: str, summary: str = "change app") -> ImplementerPatch:
     return ImplementerPatch(summary=summary, unified_diff=diff, confidence=0.7)
+
+
+def test_count_changed_diff_lines_ignores_headers() -> None:
+    diff = (
+        "diff --git a/x b/x\n"
+        "--- a/x\n"
+        "+++ b/x\n"
+        "@@ -1 +1 @@\n"
+        "-old\n"
+        "+new\n"
+        "+added\n"
+    )
+    # -old, +new, +added = 3; file headers (---/+++) excluded.
+    assert count_changed_diff_lines(diff) == 3
+
+
+def test_parse_unified_diff_uses_shared_line_counter() -> None:
+    diff = (
+        "diff --git a/x b/x\n"
+        "--- a/x\n"
+        "+++ b/x\n"
+        "@@ -1 +1 @@\n"
+        "-old\n"
+        "+new\n"
+    )
+    parsed = parse_unified_diff(diff)
+    assert parsed.changed_lines == count_changed_diff_lines(diff)
 
 
 def test_parse_rejects_path_traversal() -> None:

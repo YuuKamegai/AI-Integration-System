@@ -7,7 +7,7 @@ work progresses. Each slice maps to a section of
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done (acceptance criteria
 verified by machine checks, not self-report).
 
-**Current focus:** Cross-cutting hardening. (Slices 0–12 complete.)
+**Current focus:** Cross-cutting hardening complete. (Slices 0–12 complete.)
 
 > **Env note:** `uv` (`C:\Users\yuu18\.local\bin`) and **Ollama 0.30.11**
 > (`C:\Users\yuu18\AppData\Local\Programs\Ollama`) are installed; both are on the
@@ -202,11 +202,21 @@ verified by machine checks, not self-report).
 
 ## Cross-cutting (apply throughout)
 
-- [ ] Secret handling: no `.env`/credentials in LLM context or logs; mask logs; no
-      plaintext keys in DB
-- [ ] File access: no read/write outside repo root; reject path traversal; detect
-      symlink escape; exclude hidden/binary files
-- [ ] Adversarial tests: prompt injection in repo docs, `.env`-read instructions in
+- [x] Secret handling: no `.env`/credentials in LLM context or logs; mask logs; no
+      plaintext keys in DB. Verified: gateway audit log omits headers/API keys
+      (`agents/gateway.py:_audit`), secrets held as `SecretStr` (`settings.py`),
+      DB stores no credentials (`persistence/`), `.env*` excluded from agent
+      context (`file_lister.py`, `implementation/local.py`).
+- [x] File access: no read/write outside repo root; reject path traversal; detect
+      symlink escape; exclude hidden/binary files. **Symlink escape** now blocked
+      via `fsguard.escapes_root` (resolve-based, fail-closed) wired into
+      `agents/file_lister.py` and `implementation/local.py:_file_context`
+      (leaf links and symlinked-directory escapes). Path traversal already
+      rejected in `domain/task.py` + `implementation/diff.py`.
+- [x] Adversarial tests: prompt injection in repo docs, `.env`-read instructions in
       README, embedded shell commands, symlink escape, context-overflow logs,
-      test-deletion masquerading as success, false completion reports
+      test-deletion masquerading as success, false completion reports.
+      `tests/unit/test_adversarial.py` (+ `tests/unit/test_fsguard.py`). Symlink
+      cases skip on platforms without symlink privilege (e.g. Windows without
+      Developer Mode); they run on Linux/CI.
 

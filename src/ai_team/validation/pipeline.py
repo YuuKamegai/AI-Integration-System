@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import re
 import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -39,15 +40,15 @@ _DEFAULT_REQUIRED = [
     "diff_size_policy",
     "forbidden_pattern",
 ]
+# Regular expressions matched against *added* diff lines. Descriptive English
+# phrases (e.g. "hardcoded api key") never appear in real code, so each pattern
+# below is an actual code signature.
 _DEFAULT_FORBIDDEN_PATTERNS = [
-    "pytest.skip",
-    "@unittest.skip",
-    "xfail",
-    "coverage threshold lowered",
-    "existing test deletion",
-    "unconditional auth bypass",
-    "swallowed exception",
-    "hardcoded api key",
+    r"pytest\.skip",
+    r"@unittest\.skip",
+    r"\bxfail\b",
+    r"(?i)(api[_-]?key|secret|token|password)\s*[:=]\s*[\"'][^\"']+[\"']",
+    r"(?i)except[^\n:]*:\s*pass",
 ]
 _RETRYABLE_VALIDATORS = frozenset(
     {
@@ -266,7 +267,17 @@ class ValidationPipeline:
         )
 
     def _check_forbidden_patterns(self, diff_text: str) -> ValidationResult:
-        hits = [pattern for pattern in self._forbidden_patterns if pattern in diff_text]
+        # Only scan newly added lines; context/removed lines are not new risk.
+        added = "\n".join(
+            line[1:]
+            for line in diff_text.splitlines()
+            if line.startswith("+") and not line.startswith("+++")
+        )
+        hits: list[str] = []
+        for pattern in self._forbidden_patterns:
+            match = re.search(pattern, added)
+            if match:
+                hits.append(match.group(0))
         if hits:
             return ValidationResult(
                 validator="forbidden_pattern",
@@ -326,13 +337,11 @@ class ValidationPipeline:
 
     @staticmethod
     def _changed_diff_lines(diff_text: str) -> int:
-        count = 0
-        for line in diff_text.splitlines():
-            if line.startswith(("+++", "---")):
-                continue
-            if line.startswith(("+", "-")):
-                count += 1
-        return count
+        # Lazy import avoids an import cycle: implementation.local depends on
+        # this module, so we cannot import the package at module load time.
+        from ..implementation.diff import count_changed_diff_lines
+
+        return count_changed_diff_lines(diff_text)
 
     @staticmethod
     def _is_relative_to(path: Path, parent: Path) -> bool:

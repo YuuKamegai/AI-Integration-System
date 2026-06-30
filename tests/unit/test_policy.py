@@ -71,6 +71,27 @@ def test_empty_command_flagged() -> None:
     assert violations
 
 
+def test_python_inline_code_flag_rejected() -> None:
+    # `python -c <code>` is arbitrary code execution and defeats the allowlist.
+    violations = engine().check_commands(make_contract(["python -c print(1)"]))
+    assert len(violations) == 1
+    assert "inline code execution" in violations[0]
+
+
+def test_python_module_flag_still_allowed() -> None:
+    # `-m` runs an installed module (e.g. pytest); it must remain allowed.
+    violations = engine().check_commands(make_contract(["python -m pytest -q"]))
+    assert violations == []
+
+
+def test_node_eval_flag_rejected() -> None:
+    violations = engine(
+        execution={"allowed_commands": ["git", "pytest", "ruff", "python", "node"]}
+    ).check_commands(make_contract(["node -e console.log(1)"]))
+    assert len(violations) == 1
+    assert "inline code execution" in violations[0]
+
+
 # --- risk classification -------------------------------------------------------
 
 

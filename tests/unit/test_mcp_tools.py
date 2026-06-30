@@ -241,7 +241,8 @@ def test_high_risk_implementation_is_auto_rejected(tmp_path: Path) -> None:
     assert "requires escalation" in " ".join(result["reasons"]).lower()
 
 
-def test_low_risk_implementation_runs_local_implementer(tmp_path: Path) -> None:
+def test_local_implementation_requires_isolated_worktree(tmp_path: Path) -> None:
+    # Omitting worktree_path must never run the implementer on the main checkout.
     repo = tmp_path / "repo"
     init_git_repo(repo)
     config_dir = tmp_path / "config"
@@ -249,14 +250,38 @@ def test_low_risk_implementation_runs_local_implementer(tmp_path: Path) -> None:
     contract_path = tmp_path / "contract.yaml"
     write_contract(contract_path, repo)
 
-    result = make_service_with_config(tmp_path, config_dir).delegate_local_implementation(
-        str(contract_path)
-    )
+    try:
+        make_service_with_config(tmp_path, config_dir).delegate_local_implementation(
+            str(contract_path)
+        )
+    except ValueError as exc:
+        assert "worktree_path is required" in str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("expected missing worktree_path to be rejected")
 
-    assert result["ok"] is True
-    assert result["status"] == "completed"
-    assert result["result"]["changed_files"] == ["app.py"]
-    assert (repo / "app.py").read_text(encoding="utf-8") == "print('y')\n"
+    assert (repo / "app.py").read_text(encoding="utf-8") == "print('x')\n"
+
+
+def test_local_implementation_rejects_main_checkout_worktree_path(tmp_path: Path) -> None:
+    # Explicitly pointing at the main working tree must be rejected, not isolated.
+    repo = tmp_path / "repo"
+    init_git_repo(repo)
+    config_dir = tmp_path / "config"
+    write_minimal_config(config_dir)
+    contract_path = tmp_path / "contract.yaml"
+    write_contract(contract_path, repo)
+
+    try:
+        make_service_with_config(tmp_path, config_dir).delegate_local_implementation(
+            str(contract_path),
+            worktree_path=str(repo),
+        )
+    except ValueError as exc:
+        assert "isolated linked worktree" in str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("expected main checkout worktree_path to be rejected")
+
+    assert (repo / "app.py").read_text(encoding="utf-8") == "print('x')\n"
 
 
 def test_local_implementation_accepts_registered_worktree_root(tmp_path: Path) -> None:
@@ -295,7 +320,7 @@ def test_local_implementation_rejects_repo_subdirectory_worktree_path(tmp_path: 
             worktree_path=str(subdir),
         )
     except ValueError as exc:
-        assert "repository root or a registered worktree root" in str(exc)
+        assert "registered worktree root" in str(exc)
     else:  # pragma: no cover
         raise AssertionError("expected subdirectory worktree_path to be rejected")
 
@@ -320,7 +345,7 @@ def test_local_implementation_rejects_registered_worktree_subdirectory(tmp_path:
             worktree_path=str(subdir),
         )
     except ValueError as exc:
-        assert "repository root or a registered worktree root" in str(exc)
+        assert "registered worktree root" in str(exc)
     else:  # pragma: no cover
         raise AssertionError("expected registered worktree subdirectory to be rejected")
 
@@ -343,7 +368,7 @@ def test_local_implementation_rejects_unrelated_worktree_path(tmp_path: Path) ->
             worktree_path=str(other),
         )
     except ValueError as exc:
-        assert "repository root or a registered worktree root" in str(exc)
+        assert "registered worktree root" in str(exc)
     else:  # pragma: no cover
         raise AssertionError("expected unrelated worktree_path to be rejected")
 

@@ -252,16 +252,16 @@ class McpToolService:
     def _implementation_worktree(self, contract: Any, raw_worktree_path: str | None) -> Path:
         repo_root = Path(contract.repository.path).resolve()
         if raw_worktree_path is None:
-            return repo_root
+            raise ValueError(
+                "worktree_path is required: local implementation must run in an "
+                "isolated git worktree, never the main working tree."
+            )
 
         worktree = Path(raw_worktree_path).resolve()
-        if worktree == repo_root:
-            return worktree
-
         worktree_top_level = self._git_top_level(worktree)
         if worktree_top_level != worktree:
             raise ValueError(
-                "worktree_path must be the repository root or a registered worktree root: "
+                "worktree_path must be a registered worktree root: "
                 f"{raw_worktree_path}"
             )
 
@@ -269,9 +269,16 @@ class McpToolService:
         worktree_common_dir = self._git_common_dir(worktree)
         registered_worktrees = self._registered_worktree_roots(repo_root)
         if worktree_common_dir == repo_common_dir and worktree in registered_worktrees:
+            # Reject the main checkout: a *linked* worktree has its own git-dir
+            # (``.git/worktrees/<name>``) distinct from the shared common dir.
+            if self._git_dir(worktree) == worktree_common_dir:
+                raise ValueError(
+                    "worktree_path must be an isolated linked worktree, not the main "
+                    f"working tree: {raw_worktree_path}"
+                )
             return worktree
         raise ValueError(
-            "worktree_path must be the repository root or a registered worktree root: "
+            "worktree_path must be a registered worktree root: "
             f"{raw_worktree_path}"
         )
 
@@ -298,6 +305,21 @@ class McpToolService:
     def _git_top_level(path: Path) -> Path:
         result = subprocess.run(
             ["git", "rev-parse", "--show-toplevel"],
+            cwd=path,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        if result.returncode != 0:
+            detail = result.stderr.strip() or result.stdout.strip()
+            raise ValueError(f"not a git worktree: {path} ({detail})")
+        return Path(result.stdout.strip()).resolve()
+
+    @staticmethod
+    def _git_dir(path: Path) -> Path:
+        result = subprocess.run(
+            ["git", "rev-parse", "--absolute-git-dir"],
             cwd=path,
             capture_output=True,
             text=True,

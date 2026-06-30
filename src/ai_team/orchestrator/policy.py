@@ -22,6 +22,12 @@ from ..domain.task import TaskContract
 # and is treated as a policy violation at contract-validation time.
 _SHELL_METACHARACTERS = ("|", "&", ";", ">", "<", "`", "$(", "${", "\n", "&&", "||")
 
+# Interpreters whose inline-eval flags turn an allowlisted executable into
+# arbitrary code execution, defeating the allowlist. ``-m`` (module) and script
+# files stay allowed; only inline source is rejected.
+_INTERPRETERS = frozenset({"python", "python3", "node", "deno", "ruby", "perl"})
+_INLINE_EXEC_FLAGS = frozenset({"-c", "-e", "--eval", "--exec"})
+
 
 class RiskAssessment(BaseModel):
     """Outcome of classifying a contract's risk."""
@@ -90,6 +96,18 @@ class PolicyEngine:
         executable = Path(tokens[0]).name
         if executable not in self._command_allowlist:
             return f"command not in allowlist: {executable!r} (in {raw!r})"
+        inline = self._interpreter_inline_flag(executable, tokens[1:])
+        if inline is not None:
+            return f"inline code execution flag not allowed for {executable!r}: {inline!r} (in {raw!r})"
+        return None
+
+    @staticmethod
+    def _interpreter_inline_flag(executable: str, args: list[str]) -> str | None:
+        if executable not in _INTERPRETERS and Path(executable).stem not in _INTERPRETERS:
+            return None
+        for arg in args:
+            if arg in _INLINE_EXEC_FLAGS:
+                return arg
         return None
 
     # -- risk classification ---------------------------------------------------

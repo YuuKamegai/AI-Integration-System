@@ -157,6 +157,37 @@ def test_forbidden_pattern_fails(tmp_path: Path) -> None:
     assert "pytest.skip" in failed["forbidden_pattern"].summary
 
 
+def test_forbidden_pattern_ignores_context_and_removed_lines(tmp_path: Path) -> None:
+    worktree = tmp_path / "worktree"
+    worktree.mkdir()
+    contract = make_contract()
+
+    # The marker appears only on a context line (leading space) and a removed
+    # line (leading '-'); neither is newly introduced, so it must not fail.
+    report = make_pipeline(worktree, tmp_path / "reports", contract).run(
+        changed_files=["tests/test_app.py"],
+        diff_text=" pytest.skip('pre-existing')\n-pytest.skip('removed')\n+print('ok')\n",
+    )
+
+    by_name = {r.validator: r for r in report.results}
+    assert by_name["forbidden_pattern"].status is ValidationStatus.PASSED
+
+
+def test_forbidden_pattern_detects_hardcoded_secret_on_added_line(tmp_path: Path) -> None:
+    worktree = tmp_path / "worktree"
+    worktree.mkdir()
+    contract = make_contract()
+
+    report = make_pipeline(worktree, tmp_path / "reports", contract).run(
+        changed_files=["src/app.py"],
+        diff_text='+api_key = "sk-live-abc123"\n',
+    )
+
+    failed = {r.validator: r for r in report.results if not r.ok}
+    assert "forbidden_pattern" in failed
+    assert "api_key" in failed["forbidden_pattern"].summary
+
+
 def test_out_of_worktree_file_fails_boundary(tmp_path: Path) -> None:
     worktree = tmp_path / "worktree"
     outside = tmp_path / "outside.py"

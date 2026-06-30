@@ -132,8 +132,8 @@ class McpStdioServer:
             "Use ai-team-local to delegate bounded repo tasks to local Ollama agents. "
             "Always create or validate a Task Contract first. Read-only delegation can inspect "
             "repository structure, logs, or diffs. Implementation delegation is only for low-risk "
-            "tasks and must target a repository root or registered worktree; high-risk tasks are "
-            "returned for human/cloud approval."
+            "tasks and must target an isolated registered git worktree (never the main working "
+            "tree); high-risk tasks are returned for human/cloud approval."
         )
 
 
