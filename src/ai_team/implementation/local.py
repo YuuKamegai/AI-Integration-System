@@ -208,7 +208,11 @@ class LocalImplementer:
     def _git_apply(
         self, worktree: Path, diff_text: str, *, check: bool, reverse: bool = False
     ) -> None:
-        args = ["git", "apply"]
+        # --recount: ignore the line counts in @@ hunk headers and recompute them
+        # from the hunk body. Local models reliably produce correct context lines
+        # but often miscount hunk headers; without this an otherwise-correct patch
+        # is rejected as "corrupt patch". Path/boundary safety is unaffected.
+        args = ["git", "apply", "--recount"]
         if check:
             args.append("--check")
         if reverse:
