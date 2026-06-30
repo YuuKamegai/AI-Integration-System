@@ -12,11 +12,11 @@ models:
 
   cloud_planner:
     provider: anthropic
-    model: configured-cloud-planner       # e.g. claude-opus-4-8
+    model: claude-opus-4-8                 # session default (Opus 4.8)
 
   cloud_implementer:
-    provider: openai
-    model: configured-cloud-coding-model
+    provider: anthropic
+    model: claude-opus-4-8                 # session default (Opus 4.8)
 
 routing:
   repository_scout: local_default
