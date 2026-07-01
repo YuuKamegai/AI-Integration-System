@@ -2,23 +2,22 @@
 # The project is already trusted in the user's global Codex config; this file
 # lets Codex CLI/Desktop discover the local ai-team MCP tools from this checkout.
 
+# Launch the venv entry point by absolute path: no PATH lookup for `uv`, no
+# startup dependency sync / network check, and works from any cwd. Keep this in
+# sync with the global ~/.codex/config.toml block.
 [mcp_servers.ai_team_local]
-command = "uv"
+command = 'C:\Users\yuu18\ai-agent-integration\.venv\Scripts\ai-team.exe'
 args = [
-  "--directory",
-  'C:\Users\yuu18\ai-agent-integration',
-  "run",
-  "ai-team",
   "mcp",
   "serve",
   "--config-dir",
-  "config",
+  'C:\Users\yuu18\ai-agent-integration\config',
   "--roles-dir",
-  "config/roles",
+  'C:\Users\yuu18\ai-agent-integration\config\roles',
   "--reports-dir",
-  ".ai-team/reports",
+  'C:\Users\yuu18\ai-agent-integration\.ai-team\reports',
   "--db",
-  ".ai-team/ai_team.db",
+  'C:\Users\yuu18\ai-agent-integration\.ai-team\ai_team.db',
 ]
 cwd = 'C:\Users\yuu18\ai-agent-integration'
 startup_timeout_sec = 30
