@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     ollama_base_url: str = Field(
         default="http://localhost:11434/v1", validation_alias="OLLAMA_BASE_URL"
     )
+    lemonade_base_url: str = Field(
+        default="http://localhost:13305/v1", validation_alias="LEMONADE_BASE_URL"
+    )
     db_url: str = Field(
         default="sqlite:///.ai-team/ai_team.db", validation_alias="AI_TEAM_DB_URL"
     )

@@ -41,7 +41,10 @@ _HISTORY_PATH = _CONTRACTS_DIR / "contract-history.jsonl"
 def doctor() -> None:
     """Check that Python, Git and Ollama are available."""
     settings = Settings()
-    results = run_doctor(ollama_base_url=settings.ollama_base_url)
+    results = run_doctor(
+        ollama_base_url=settings.ollama_base_url,
+        lemonade_base_url=settings.lemonade_base_url,
+    )
     for r in results:
         marker = "OK  " if r.ok else "FAIL"
         typer.echo(f"[{marker}] {r.name}: {r.detail}")

@@ -70,11 +70,25 @@ def check_ollama(base_url: str, *, probe: OllamaProbe = _http_probe) -> CheckRes
     return CheckResult(name="ollama", ok=reachable, detail=detail)
 
 
+def check_lemonade(base_url: str, *, probe: OllamaProbe = _http_probe) -> CheckResult:
+    try:
+        reachable = probe(base_url)
+    except Exception as exc:  # noqa: BLE001 - report any probe failure as not-ok
+        return CheckResult(name="lemonade", ok=False, detail=f"{base_url}: {exc}")
+    detail = f"reachable at {base_url}" if reachable else f"no response from {base_url}"
+    return CheckResult(name="lemonade", ok=reachable, detail=detail)
+
+
 def run_doctor(
-    *, ollama_base_url: str = "http://localhost:11434/v1", ollama_probe: OllamaProbe = _http_probe
+    *,
+    ollama_base_url: str = "http://localhost:11434/v1",
+    ollama_probe: OllamaProbe = _http_probe,
+    lemonade_base_url: str = "http://localhost:13305/v1",
+    lemonade_probe: OllamaProbe = _http_probe,
 ) -> list[CheckResult]:
     return [
         check_python(),
         check_git(),
         check_ollama(ollama_base_url, probe=ollama_probe),
+        check_lemonade(lemonade_base_url, probe=lemonade_probe),
     ]
