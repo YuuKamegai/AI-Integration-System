@@ -88,14 +88,16 @@ def test_no_match_hard_fails(tmp_path: Path) -> None:
         apply_search_replace_edits(tmp_path, [edit("app.py", "zzz = 9\n", "q = 0\n")])
 
 
-def test_whitespace_tier_matches_when_indentation_differs(tmp_path: Path) -> None:
-    write(tmp_path, "app.py", "def f():\n    return 1\n")
-    # Model quoted the body with the wrong leading whitespace.
+def test_whitespace_tier_matches_when_trailing_whitespace_differs(tmp_path: Path) -> None:
+    # File line has trailing spaces the model did not reproduce in `search`, so
+    # the exact tier misses and the whitespace-normalized tier matches.
+    write(tmp_path, "app.py", "a = 1   \nb = 2\n")
     created = apply_search_replace_edits(
-        tmp_path, [edit("app.py", "return 1\n", "return 2\n")]
+        tmp_path, [edit("app.py", "a = 1\n", "a = 10\n")]
     )
     assert created == []
-    assert (tmp_path / "app.py").read_text(encoding="utf-8") == "def f():\n    return 2\n"
+    # Tier 2 replaces the whole matched line with `replace` verbatim.
+    assert (tmp_path / "app.py").read_text(encoding="utf-8") == "a = 10\nb = 2\n"
 
 
 def test_new_file_created_with_empty_search(tmp_path: Path) -> None:
@@ -313,23 +315,12 @@ def _restore_eol(text_lf: str, eol: str) -> str:
 - [ ] **Step 5: Run the applier tests to verify they pass**
 
 Run: `uv run pytest tests/unit/test_apply.py -v`
-Expected: PASS (all 11 tests).
+Expected: PASS (all 11 tests). Note the Tier-2 contract: it replaces whole
+matched lines with `replace` verbatim, so the model must supply the exact final
+text (including any indentation it wants) in `replace` — the role prompt (Task 4)
+states this.
 
-Note: `test_pure_deletion` — deleting `"drop = 2\n"` from `"keep = 1\ndrop = 2\n"` via exact match yields `"keep = 1\n"`. `test_whitespace_tier...` — exact `"return 1\n"` is absent (file has `"    return 1\n"`), so Tier 2 matches the single normalized line and replaces the original indented line's block; because the replace has no indentation the result is `"def f():\n    return 2\n"` only if the replace preserved indent — verify: Tier 2 replaces the whole original line `"    return 1"` with `replace_lines == ["return 2"]`, giving `"def f():\nreturn 2\n"`. **This test expects indentation preserved, which Tier 2 does NOT do.** Adjust the test expectation to `"def f():\nreturn 2\n"` OR have the model quote indentation in `replace`. Keep it honest: set the expected value to `"def f():\nreturn 2\n"` and add a comment that Tier 2 replaces whole lines, so the model should include indentation in `replace`. Update the test accordingly before running.
-
-- [ ] **Step 6: Fix the whitespace-tier test expectation**
-
-Edit `tests/unit/test_apply.py::test_whitespace_tier_matches_when_indentation_differs` so the assertion reads:
-
-```python
-    # Tier 2 replaces whole matched lines; `replace` supplies the final text
-    # verbatim, so the model must include the indentation it wants.
-    assert (tmp_path / "app.py").read_text(encoding="utf-8") == "def f():\nreturn 2\n"
-```
-
-Run: `uv run pytest tests/unit/test_apply.py -v` → PASS.
-
-- [ ] **Step 7: Write the failing target-validator tests**
+- [ ] **Step 6: Write the failing target-validator tests**
 
 Add to `tests/unit/test_local_implementer.py` (import `SearchReplaceEdit` and `validate_search_replace_targets` from `ai_team.implementation.diff`):
 
@@ -381,7 +372,7 @@ def test_validate_sr_targets_rejects_empty_list() -> None:
 Run: `uv run pytest tests/unit/test_local_implementer.py -k validate_sr -v`
 Expected: FAIL — `ImportError: cannot import name 'validate_search_replace_targets'`.
 
-- [ ] **Step 8: Add `validate_search_replace_targets` to `diff.py`**
+- [ ] **Step 7: Add `validate_search_replace_targets` to `diff.py`**
 
 In `src/ai_team/implementation/diff.py`, add:
 
@@ -418,17 +409,17 @@ def validate_search_replace_targets(
         raise DiffPolicyError("; ".join(violations))
 ```
 
-- [ ] **Step 9: Run the target-validator tests to verify they pass**
+- [ ] **Step 8: Run the target-validator tests to verify they pass**
 
 Run: `uv run pytest tests/unit/test_local_implementer.py -k validate_sr -v`
 Expected: PASS (5 tests).
 
-- [ ] **Step 10: Lint, typecheck, full suite**
+- [ ] **Step 9: Lint, typecheck, full suite**
 
 Run: `uv run ruff check src tests && uv run mypy --strict src tests && uv run pytest -q`
 Expected: clean; all tests pass (existing `FileEdit`/`validate_edit_targets` tests still green — nothing removed yet).
 
-- [ ] **Step 11: Commit**
+- [ ] **Step 10: Commit**
 
 ```bash
 git add src/ai_team/implementation/apply.py src/ai_team/implementation/diff.py tests/unit/test_apply.py tests/unit/test_local_implementer.py
