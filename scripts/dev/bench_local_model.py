@@ -161,7 +161,7 @@ def read_total_tokens(reports_dir: Path) -> int | None:
 # ---------------------------------------------------------------------------
 
 
-def setup_gcd(target: Path, linked: Path) -> None:
+def setup_gcd(target: Path, linked: Path, label: str) -> None:
     (target).mkdir(parents=True)
     (target / "mathutils.py").write_text(GCD_MATHUTILS, encoding="utf-8")
     (target / "test_mathutils.py").write_text(GCD_TEST_MATHUTILS, encoding="utf-8")
@@ -170,7 +170,7 @@ def setup_gcd(target: Path, linked: Path) -> None:
     run_git(target, "config", "user.name", "Demo")
     run_git(target, "add", ".")
     run_git(target, "commit", "-m", "init: gcd stub + tests")
-    run_git(target, "worktree", "add", "-b", f"ai/BENCH-{linked.name}", str(linked))
+    run_git(target, "worktree", "add", "-b", f"ai/BENCH-{label}", str(linked))
 
 
 def gcd_contract(target: Path, label: str) -> dict[str, Any]:
@@ -221,7 +221,7 @@ def setup_calc(target: Path, linked: Path, label: str) -> None:
     run_git(target, "config", "user.name", "Demo")
     run_git(target, "add", ".")
     run_git(target, "commit", "-m", "init: calc stubs + tests")
-    run_git(target, "worktree", "add", "-b", f"ai/TASK-CALC-{label}", str(linked))
+    run_git(target, "worktree", "add", "-b", f"ai/BENCH-{label}", str(linked))
 
 
 def calc_contract(target: Path, label: str) -> dict[str, Any]:
@@ -321,7 +321,7 @@ def main() -> None:
 
     # Set up throwaway repo
     if task == "gcd":
-        setup_gcd(target, linked)
+        setup_gcd(target, linked, label)
         contract_data = gcd_contract(target, label)
     else:
         setup_calc(target, linked, label)
@@ -349,7 +349,7 @@ def main() -> None:
 
     # Extract validators
     validation = result.get("validation") or {}
-    val_rows: list[dict[str, Any]] = validation.get("results", []) if validation else []
+    val_rows: list[dict[str, Any]] = validation.get("results", [])
     validators: dict[str, str] = {
         row["validator"]: row["status"] for row in val_rows if "validator" in row
     }
