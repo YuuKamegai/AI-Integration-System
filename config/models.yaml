@@ -3,19 +3,24 @@
 # Replace the placeholder model identifiers below with your actual models.
 
 models:
+  # Active local model: AMD Lemonade on the Ryzen AI 7 350 NPU (Hybrid: NPU
+  # prefill + iGPU decode). Adopted 2026-07-01 after the Lemonade spike + E2E
+  # gate (gcd 14.8s vs 81.7s on CPU, equal success, accelerator engaged).
   local_default:
+    provider: lemonade
+    model: Qwen2.5-Coder-7B-Instruct-Hybrid   # served by AMD Lemonade on the Ryzen AI NPU
+    base_url: http://localhost:13305/v1
+    timeout_seconds: 300
+    max_context_tokens: 4096                   # Hybrid recipe ctx_size (keep local tasks small)
+
+  # Fallback: Ollama CPU. Point local_default here (or set routing to this key)
+  # if the Lemonade server is unavailable.
+  local_ollama_fallback:
     provider: ollama
     model: qwen2.5-coder:14b               # installed via Ollama (~9 GB Q4)
     base_url: http://localhost:11434/v1
     timeout_seconds: 180
     max_context_tokens: 16000
-
-  local_lemonade:
-    provider: lemonade
-    model: Qwen2.5-Coder-7B-Instruct-Hybrid   # served by AMD Lemonade on the Ryzen AI NPU
-    base_url: http://localhost:13305/v1
-    timeout_seconds: 300
-    max_context_tokens: 4096                   # Hybrid recipe ctx_size
 
   cloud_planner:
     provider: anthropic
