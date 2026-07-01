@@ -13,7 +13,7 @@ from ai_team.agents.gateway import GatewayResponse, TokenUsage
 from ai_team.agents.schemas import RepoScoutResult
 from ai_team.domain import TaskContract, ValidationResult, ValidationStatus
 from ai_team.implementation import ImplementerPatch
-from ai_team.implementation.diff import FileEdit
+from ai_team.implementation.diff import SearchReplaceEdit
 from ai_team.mcp.server import McpToolService, create_tool_manifest
 from ai_team.persistence.repository import PersistentOrchestratorStore
 
@@ -26,7 +26,7 @@ class FakeGateway:
         if schema_model is ImplementerPatch:
             parsed: BaseModel = ImplementerPatch(
                 summary="update app",
-                files=[FileEdit(path="app.py", content="print('y')\n")],
+                edits=[SearchReplaceEdit(path="app.py", search="print('x')\n", replace="print('y')\n")],
                 confidence=0.8,
             )
         else:

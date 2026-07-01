@@ -34,21 +34,6 @@ class DiffPolicyError(Exception):
     """Raised when a model-produced diff violates local implementation policy."""
 
 
-class FileEdit(BaseModel):
-    """One full-file replacement produced by the implementer model.
-
-    The model emits the *entire* new file content rather than a unified diff;
-    the orchestrator writes it and derives the real diff deterministically with
-    ``git``. This removes the line-number arithmetic that small local models get
-    wrong (missing ``-`` lines, miscounted ``@@`` headers).
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    path: str
-    content: str
-
-
 class SearchReplaceEdit(BaseModel):
     """One anchor-based edit produced by the implementer model.
 
@@ -63,42 +48,6 @@ class SearchReplaceEdit(BaseModel):
     path: str
     search: str
     replace: str
-
-
-def validate_edit_targets(contract: TaskContract, edits: list[FileEdit]) -> None:
-    """Validate full-file edit *targets* against contract policy before writing.
-
-    Checks path safety and file scope only. Diff size (``max_diff_lines``) is
-    not knowable until the edits are written and diffed, so it is enforced by
-    the deterministic validation pipeline, not here.
-    """
-    if not edits:
-        raise DiffPolicyError("no file edits provided")
-
-    paths = [edit.path for edit in edits]
-    for path in paths:
-        _validate_relative_path(path)
-
-    normalized = [p.replace("\\", "/") for p in paths]
-    duplicates = sorted({p for p in normalized if normalized.count(p) > 1})
-    if duplicates:
-        raise DiffPolicyError(f"duplicate edit paths: {', '.join(duplicates)}")
-
-    violations: list[str] = []
-    if len(normalized) > contract.limits.max_changed_files:
-        violations.append(
-            f"{len(normalized)} changed files exceeds limit "
-            f"{contract.limits.max_changed_files}"
-        )
-    forbidden = [p for p in normalized if _matches_any(p, contract.forbidden_files)]
-    if forbidden:
-        violations.append(f"forbidden files changed: {', '.join(forbidden)}")
-    if contract.allowed_files:
-        outside = [p for p in normalized if not _matches_any(p, contract.allowed_files)]
-        if outside:
-            violations.append(f"files outside allowed scope: {', '.join(outside)}")
-    if violations:
-        raise DiffPolicyError("; ".join(violations))
 
 
 def validate_search_replace_targets(

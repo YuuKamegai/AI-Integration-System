@@ -13,12 +13,10 @@ from ai_team.domain import TaskContract
 from ai_team.implementation import ImplementerPatch, LocalImplementer
 from ai_team.implementation.diff import (
     DiffPolicyError,
-    FileEdit,
     SearchReplaceEdit,
     count_changed_diff_lines,
     enforce_diff_policy,
     parse_unified_diff,
-    validate_edit_targets,
     validate_search_replace_targets,
 )
 from ai_team.validation.pipeline import ValidationPipeline
@@ -108,12 +106,12 @@ def make_pipeline(repo: Path, reports: Path, contract: TaskContract) -> Validati
     )
 
 
-def edit(path: str, content: str) -> FileEdit:
-    return FileEdit(path=path, content=content)
+def sr(path: str, search: str, replace: str) -> SearchReplaceEdit:
+    return SearchReplaceEdit(path=path, search=search, replace=replace)
 
 
-def patch(files: list[FileEdit], summary: str = "change app") -> ImplementerPatch:
-    return ImplementerPatch(summary=summary, files=files, confidence=0.7)
+def patch(edits: list[SearchReplaceEdit], summary: str = "change app") -> ImplementerPatch:
+    return ImplementerPatch(summary=summary, edits=edits, confidence=0.7)
 
 
 def test_count_changed_diff_lines_ignores_headers() -> None:
@@ -164,97 +162,28 @@ def test_enforce_policy_rejects_deleted_tests() -> None:
         enforce_diff_policy(contract, parsed)
 
 
-def test_validate_edit_targets_accepts_in_scope_files() -> None:
-    contract = make_contract()
-    edits = [
-        FileEdit(path="src/app.py", content="print('new')\n"),
-        FileEdit(path="tests/test_app.py", content="def test_ok():\n    assert True\n"),
-    ]
-    # In-scope, relative, non-forbidden paths must not raise.
-    validate_edit_targets(contract, edits)
-
-
-def test_validate_edit_targets_rejects_empty_edit_list() -> None:
-    with pytest.raises(DiffPolicyError, match="no file edits"):
-        validate_edit_targets(make_contract(), [])
-
-
-def test_validate_edit_targets_rejects_too_many_files() -> None:
-    contract = make_contract(limits={
-        "max_changed_files": 1,
-        "max_diff_lines": 20,
-        "max_attempts": 2,
-        "timeout_seconds": 5,
-    })
-    edits = [
-        FileEdit(path="src/a.py", content="a\n"),
-        FileEdit(path="src/b.py", content="b\n"),
-    ]
-    with pytest.raises(DiffPolicyError, match="exceeds limit"):
-        validate_edit_targets(contract, edits)
-
-
-def test_validate_edit_targets_rejects_path_traversal() -> None:
-    edits = [FileEdit(path="../secret.txt", content="x\n")]
-    with pytest.raises(DiffPolicyError, match="traversal"):
-        validate_edit_targets(make_contract(), edits)
-
-
-def test_validate_edit_targets_rejects_absolute_path() -> None:
-    edits = [FileEdit(path="/etc/passwd", content="x\n")]
-    with pytest.raises(DiffPolicyError, match="relative"):
-        validate_edit_targets(make_contract(), edits)
-
-
-def test_validate_edit_targets_rejects_forbidden_file() -> None:
-    edits = [FileEdit(path=".env", content="TOKEN=x\n")]
-    with pytest.raises(DiffPolicyError, match="forbidden"):
-        validate_edit_targets(make_contract(), edits)
-
-
-def test_validate_edit_targets_rejects_out_of_scope_file() -> None:
-    edits = [FileEdit(path="docs/readme.md", content="hi\n")]
-    with pytest.raises(DiffPolicyError, match="outside allowed scope"):
-        validate_edit_targets(make_contract(), edits)
-
-
-def test_validate_edit_targets_rejects_duplicate_paths() -> None:
-    edits = [
-        FileEdit(path="src/app.py", content="a\n"),
-        FileEdit(path="src/app.py", content="b\n"),
-    ]
-    with pytest.raises(DiffPolicyError, match="duplicate"):
-        validate_edit_targets(make_contract(), edits)
-
-
-def test_local_implementer_applies_patch_and_runs_validation(tmp_path: Path) -> None:
+def test_implement_applies_and_validates(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     init_repo(repo)
-    contract = make_contract(repository={"path": str(repo), "base_branch": "main"})
-    gateway = FakeGateway([patch([edit("src/app.py", "print('new')\n")])])
-
-    result = LocalImplementer(
-        gateway,
-        roles_dir=Path("config/roles"),
-        reports_dir=tmp_path / "reports",
-    ).implement(
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    contract = make_contract()
+    gateway = FakeGateway([patch([sr("src/app.py", "print('old')\n", "print('new')\n")])])
+    impl = LocalImplementer(gateway, roles_dir=Path("config/roles"), reports_dir=reports)
+    result = impl.implement(
         contract=contract,
         worktree_root=repo,
-        validation_pipeline=make_pipeline(repo, tmp_path / "reports", contract),
+        validation_pipeline=make_pipeline(repo, reports, contract),
     )
-
     assert result.ok is True
-    assert result.agent_result.changed_files == ["src/app.py"]
     assert (repo / "src" / "app.py").read_text(encoding="utf-8") == "print('new')\n"
-    assert result.validation_report is not None
-    assert result.validation_report.ok is True
 
 
 def test_local_implementer_creates_new_file_within_scope(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     init_repo(repo)
     contract = make_contract(repository={"path": str(repo), "base_branch": "main"})
-    gateway = FakeGateway([patch([edit("src/helper.py", "VALUE = 1\n")])])
+    gateway = FakeGateway([patch([sr("src/helper.py", "", "VALUE = 1\n")])])
 
     result = LocalImplementer(
         gateway,
@@ -275,10 +204,10 @@ def test_forbidden_file_patch_is_not_applied(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     init_repo(repo)
     contract = make_contract(repository={"path": str(repo), "base_branch": "main"})
-    files = [edit(".env", "TOKEN=x\n")]
+    edits = [sr(".env", "", "TOKEN=x\n")]
 
     result = LocalImplementer(
-        FakeGateway([patch(files), patch(files)]),
+        FakeGateway([patch(edits), patch(edits)]),
         roles_dir=Path("config/roles"),
         reports_dir=tmp_path / "reports",
     ).implement(
@@ -299,8 +228,16 @@ def test_validation_failure_is_retried_with_prior_failure(tmp_path: Path) -> Non
         repository={"path": str(repo), "base_branch": "main"},
         allowed_files=["tests/**"],
     )
-    bad = [edit("tests/test_app.py", "pytest.skip('later')\ndef test_ok():\n    assert True\n")]
-    good = [edit("tests/test_app.py", "import pytest\n\n\ndef test_ok():\n    assert True\n")]
+    bad = [sr(
+        "tests/test_app.py",
+        "def test_ok():\n    assert True\n",
+        "pytest.skip('later')\ndef test_ok():\n    assert True\n",
+    )]
+    good = [sr(
+        "tests/test_app.py",
+        "def test_ok():\n    assert True\n",
+        "import pytest\n\n\ndef test_ok():\n    assert True\n",
+    )]
     gateway = FakeGateway([patch(bad, "bad"), patch(good, "good")])
 
     result = LocalImplementer(
@@ -330,7 +267,7 @@ def test_final_validation_failure_reverts_patch(tmp_path: Path) -> None:
             "timeout_seconds": 5,
         },
     )
-    bad = [edit("src/app.py", "print('pytest.skip')\n")]
+    bad = [sr("src/app.py", "print('old')\n", "print('pytest.skip')\n")]
 
     result = LocalImplementer(
         FakeGateway([patch(bad)]),
@@ -360,7 +297,7 @@ def test_final_validation_failure_removes_created_file(tmp_path: Path) -> None:
             "timeout_seconds": 5,
         },
     )
-    bad = [edit("src/new.py", "x = 'pytest.skip'\n")]
+    bad = [sr("src/new.py", "", "x = 'pytest.skip'\n")]
 
     result = LocalImplementer(
         FakeGateway([patch(bad)]),

@@ -18,7 +18,8 @@ from ..fsguard import escapes_root
 from ..domain import AgentResult, TaskContract
 from ..domain.enums import Role
 from ..validation.pipeline import ValidationPipeline, ValidationReport
-from .diff import DiffPolicyError, FileEdit, validate_edit_targets
+from .apply import SearchReplaceError, apply_search_replace_edits
+from .diff import DiffPolicyError, SearchReplaceEdit, validate_search_replace_targets
 
 _GIT_TIMEOUT_SECONDS = 60
 _MAX_CONTEXT_FILES = 8
@@ -26,19 +27,12 @@ _MAX_FILE_CONTEXT_CHARS = 4000
 
 
 class ImplementerPatch(BaseModel):
-    """Structured model output carrying full-file replacements.
-
-    The model returns the complete new content of each file it wants to change,
-    not a unified diff. The orchestrator writes the files and derives the real
-    diff deterministically with ``git`` — this removes the fragile line-number
-    arithmetic (miscounted ``@@`` headers, missing ``-`` lines) that small local
-    models produce unreliably.
-    """
+    """Structured model output carrying anchor-based search/replace edits."""
 
     model_config = ConfigDict(extra="forbid")
 
     summary: str
-    files: list[FileEdit]
+    edits: list[SearchReplaceEdit]
     confidence: float = Field(ge=0.0, le=1.0)
 
 
@@ -89,11 +83,9 @@ class LocalImplementer:
             attempts_used = attempt
             try:
                 patch = self._request_patch(contract, worktree, prior_failure=prior_failure)
-                validate_edit_targets(contract, patch.files)
-                # _apply_edits self-reverts and re-raises on partial failure, so a
-                # caught error here always leaves the worktree clean.
-                created = self._apply_edits(worktree, patch.files)
-            except (DiffPolicyError, GatewayError, LocalImplementationError) as exc:
+                validate_search_replace_targets(contract, patch.edits)
+                created = apply_search_replace_edits(worktree, patch.edits)
+            except (DiffPolicyError, GatewayError, SearchReplaceError, LocalImplementationError) as exc:
                 last_issue = str(exc)
                 prior_failure = last_issue
                 continue
@@ -120,7 +112,7 @@ class LocalImplementer:
 
             last_issue = self._summarize_validation_failure(last_report)
             try:
-                self._revert_edits(worktree, patch.files, created)
+                self._revert_edits(worktree, patch.edits, created)
             except LocalImplementationError as exc:
                 last_issue = f"validation failed and edits could not be reverted: {exc}"
                 break
@@ -211,47 +203,18 @@ class LocalImplementer:
             ".dll",
         }
 
-    def _apply_edits(self, worktree: Path, edits: list[FileEdit]) -> list[str]:
-        """Write full-file edits into the worktree; return newly-created paths.
-
-        The returned list drives revert: created files are deleted, pre-existing
-        tracked files are restored from ``HEAD``.
-        """
-        created: list[str] = []
-        written: list[FileEdit] = []
-        try:
-            for edit in edits:
-                target = (worktree / edit.path).resolve()
-                # Defense-in-depth beyond validate_edit_targets: never write through
-                # a path (or symlink) that resolves outside the isolated worktree.
-                if escapes_root(target, worktree):
-                    raise LocalImplementationError(
-                        f"edit path escapes the worktree: {edit.path!r}"
-                    )
-                if not target.exists():
-                    created.append(edit.path)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(edit.content, encoding="utf-8")
-                written.append(edit)
-        except (OSError, LocalImplementationError):
-            # Roll back this attempt's partial writes so the next attempt (or the
-            # failure path) sees a worktree that still matches HEAD.
-            self._revert_edits(worktree, written, created)
-            raise
-        return created
-
     def _revert_edits(
-        self, worktree: Path, edits: list[FileEdit], created: Sequence[str]
+        self, worktree: Path, edits: list[SearchReplaceEdit], created: Sequence[str]
     ) -> None:
         """Undo one attempt's writes, leaving the worktree as clean as HEAD."""
         created_set = set(created)
-        for edit in edits:
-            if edit.path in created_set:
-                target = (worktree / edit.path).resolve()
+        for path in sorted({edit.path for edit in edits}):
+            if path in created_set:
+                target = (worktree / path).resolve()
                 if target.exists() and not escapes_root(target, worktree):
                     target.unlink()
             else:
-                self._run_git(["git", "checkout", "HEAD", "--", edit.path], worktree)
+                self._run_git(["git", "checkout", "HEAD", "--", path], worktree)
 
     def _measured_status(self, worktree: Path) -> _MeasuredStatus:
         porcelain = self._run_git(["git", "status", "--porcelain", "--untracked-files=all"], worktree)
