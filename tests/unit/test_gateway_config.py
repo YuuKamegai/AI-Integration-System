@@ -16,7 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 def test_loads_local_default_from_real_models_yaml() -> None:
     data = yaml.safe_load((REPO_ROOT / "config" / "models.yaml").read_text(encoding="utf-8"))
     cfg = ModelConfig.from_models_yaml(data, "local_default")
-    assert cfg.provider == "ollama"
+    assert cfg.provider == "lemonade"
     assert cfg.base_url.endswith("/v1")
     assert cfg.timeout_seconds > 0
 
