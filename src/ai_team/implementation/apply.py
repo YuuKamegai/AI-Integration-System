@@ -31,6 +31,7 @@ def apply_search_replace_edits(worktree: Path, edits: list[SearchReplaceEdit]) -
     eols: dict[Path, str] = {}
     order: list[Path] = []
     created_flag: dict[Path, bool] = {}
+    originals: dict[Path, str | None] = {}
 
     for index, edit in enumerate(edits):
         target = (root / edit.path).resolve()
@@ -47,6 +48,7 @@ def apply_search_replace_edits(worktree: Path, edits: list[SearchReplaceEdit]) -
                     raise SearchReplaceError(
                         f"path {edit.path!r}: cannot read as UTF-8 text: {exc}"
                     ) from exc
+                originals[target] = raw  # save original text before any normalisation
                 eols[target] = _detect_eol(raw)
                 buffers[target] = raw.replace("\r\n", "\n")
                 created_flag[target] = False
@@ -54,20 +56,36 @@ def apply_search_replace_edits(worktree: Path, edits: list[SearchReplaceEdit]) -
                 eols[target] = "\n"
                 buffers[target] = None
                 created_flag[target] = True
+                originals[target] = None
         try:
             buffers[target] = _apply_one(edit.search, edit.replace, buffers[target])
         except SearchReplaceError as exc:
             raise SearchReplaceError(f"path {edit.path}, block {index}: {exc}") from exc
 
     created: list[str] = []
-    for target in order:
-        text = buffers[target]
-        if text is None:  # pragma: no cover - defensive; resolved above
-            raise SearchReplaceError("internal: unresolved buffer")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(_restore_eol(text, eols[target]), encoding="utf-8")
-        if created_flag[target]:
-            created.append(target.relative_to(root).as_posix())
+    try:
+        for target in order:
+            text = buffers[target]
+            if text is None:  # pragma: no cover - defensive; resolved above
+                raise SearchReplaceError("internal: unresolved buffer")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(_restore_eol(text, eols[target]), encoding="utf-8")
+            if created_flag[target]:
+                created.append(target.relative_to(root).as_posix())
+    except OSError as exc:
+        # Roll back every target: remove newly-created files; restore existing ones.
+        for rb_target in order:
+            try:
+                if created_flag[rb_target]:
+                    if rb_target.exists():
+                        rb_target.unlink()
+                else:
+                    orig = originals[rb_target]
+                    if orig is not None:
+                        rb_target.write_text(orig, encoding="utf-8")
+            except OSError:
+                pass  # best-effort; leave worktree for human inspection
+        raise SearchReplaceError(f"failed to write {target}: {exc}") from exc
     return created
 
 

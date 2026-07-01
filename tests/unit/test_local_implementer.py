@@ -369,3 +369,35 @@ def test_file_context_shows_large_allowed_file_in_full(tmp_path: Path) -> None:
     context = impl._file_context(contract, repo.resolve())
     big_entry = next(entry for entry in context if entry["path"] == "src/big.py")
     assert big_entry["content"] == big  # full content, not truncated
+
+
+# ---------------------------------------------------------------------------
+# _revert_edits path normalisation (Fix #2)
+# ---------------------------------------------------------------------------
+
+def test_revert_edits_normalizes_backslash_path(tmp_path: Path) -> None:
+    """Backslash edit.path must match the posix created_set so the file is unlinked."""
+    repo = tmp_path / "repo"
+    init_repo(repo)
+    reports = tmp_path / "reports"
+    reports.mkdir()
+
+    # Simulate a new file that the applier created (posix path in created_set).
+    new_file = repo / "src" / "new.py"
+    new_file.write_text("x\n", encoding="utf-8")
+
+    impl = LocalImplementer(
+        FakeGateway([]),
+        roles_dir=Path("config/roles"),
+        reports_dir=reports,
+    )
+
+    # The model emitted a backslash path; the applier recorded it as a posix path.
+    impl._revert_edits(
+        repo,
+        [SearchReplaceEdit(path="src\\new.py", search="", replace="x\n")],
+        ["src/new.py"],
+    )
+
+    # Backslash path must be recognised as the same posix created path → file unlinked.
+    assert not new_file.exists()

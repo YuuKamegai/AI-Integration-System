@@ -209,7 +209,7 @@ class LocalImplementer:
     ) -> None:
         """Undo one attempt's writes, leaving the worktree as clean as HEAD."""
         created_set = set(created)
-        for path in sorted({edit.path for edit in edits}):
+        for path in sorted({edit.path.replace("\\", "/") for edit in edits}):
             if path in created_set:
                 target = (worktree / path).resolve()
                 if target.exists() and not escapes_root(target, worktree):
