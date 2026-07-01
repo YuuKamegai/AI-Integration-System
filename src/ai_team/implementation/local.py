@@ -149,12 +149,58 @@ class LocalImplementer:
     def _build_user_prompt(
         self, contract: TaskContract, worktree: Path, *, prior_failure: str
     ) -> str:
+        contract_json = contract.model_dump(mode="json")
+        file_context = self._fit_file_context(
+            contract_json, prior_failure, self._file_context(contract, worktree)
+        )
         payload: dict[str, Any] = {
-            "task_contract": contract.model_dump(mode="json"),
+            "task_contract": contract_json,
             "prior_failure": prior_failure,
-            "file_context": self._file_context(contract, worktree),
+            "file_context": file_context,
         }
         return json.dumps(payload, indent=2, sort_keys=True)
+
+    def _fit_file_context(
+        self,
+        contract_json: dict[str, Any],
+        prior_failure: str,
+        contexts: list[dict[str, str]],
+    ) -> list[dict[str, str]]:
+        """Trim file context so ``task_contract`` and ``prior_failure`` always fit.
+
+        The retry hint (``prior_failure``) and the task definition must never be
+        truncated away by the outer ``cap_text`` budget. Since ``file_context``
+        sorts first in the JSON and can be large (the per-file cap was removed),
+        bound it here: keep whole files verbatim while they fit; if none fit,
+        include the first file head/tail-capped so the model still has context.
+        """
+        fitted: list[dict[str, str]] = []
+        for entry in contexts:
+            candidate = [*fitted, entry]
+            if self._prompt_len(contract_json, prior_failure, candidate) <= self._max_input_chars:
+                fitted = candidate
+            else:
+                break
+        if not fitted and contexts:
+            base_len = self._prompt_len(contract_json, prior_failure, [])
+            remaining = self._max_input_chars - base_len - 64  # slack for path + JSON punctuation
+            if remaining > 0:
+                first = contexts[0]
+                fitted = [{"path": first["path"], "content": cap_text(first["content"], remaining)}]
+        return fitted
+
+    def _prompt_len(
+        self,
+        contract_json: dict[str, Any],
+        prior_failure: str,
+        file_context: list[dict[str, str]],
+    ) -> int:
+        payload = {
+            "task_contract": contract_json,
+            "prior_failure": prior_failure,
+            "file_context": file_context,
+        }
+        return len(json.dumps(payload, indent=2, sort_keys=True))
 
     def _file_context(self, contract: TaskContract, worktree: Path) -> list[dict[str, str]]:
         contexts: list[dict[str, str]] = []

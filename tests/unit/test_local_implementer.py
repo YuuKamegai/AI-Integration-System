@@ -371,6 +371,30 @@ def test_file_context_shows_large_allowed_file_in_full(tmp_path: Path) -> None:
     assert big_entry["content"] == big  # full content, not truncated
 
 
+def test_prior_failure_survives_when_file_context_overflows_budget(tmp_path: Path) -> None:
+    """A huge file_context must not truncate the retry hint out of the prompt.
+
+    file_context sorts first in the JSON and cap_text drops the middle, so an
+    oversized context would otherwise evict prior_failure. _build_user_prompt
+    now budgets file_context so the contract + prior_failure always survive.
+    """
+    repo = tmp_path / "repo"
+    init_repo(repo)
+    huge = "\n".join(f"row_{i} = {i}" for i in range(1200)) + "\n"  # ~16 KB
+    (repo / "src" / "big.py").write_text(huge, encoding="utf-8")
+    # Pad the contract so task_contract alone exceeds cap_text's half-window,
+    # guaranteeing the tail keeps contract text and prior_failure sits in the
+    # droppable middle before the fix.
+    contract = make_contract(allowed_files=["src/**"], objective="OBJ-" + "y" * 3000)
+    gateway = FakeGateway([patch([sr("src/app.py", "print('old')\n", "print('new')\n")])])
+    impl = LocalImplementer(
+        gateway, roles_dir=Path("config/roles"), reports_dir=tmp_path, max_input_chars=2000
+    )
+    sentinel = "SENTINEL_PRIOR_FAILURE_block2_no_unique_match"
+    impl._request_patch(contract, repo.resolve(), prior_failure=sentinel)
+    assert sentinel in gateway.prompts[0]
+
+
 # ---------------------------------------------------------------------------
 # _revert_edits path normalisation (Fix #2)
 # ---------------------------------------------------------------------------
