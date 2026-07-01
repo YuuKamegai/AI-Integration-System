@@ -23,7 +23,6 @@ from .diff import DiffPolicyError, SearchReplaceEdit, validate_search_replace_ta
 
 _GIT_TIMEOUT_SECONDS = 60
 _MAX_CONTEXT_FILES = 8
-_MAX_FILE_CONTEXT_CHARS = 4000
 
 
 class ImplementerPatch(BaseModel):
@@ -177,7 +176,9 @@ class LocalImplementer:
                 text = path.read_text(encoding="utf-8")
             except (OSError, UnicodeDecodeError):
                 continue
-            contexts.append({"path": rel, "content": cap_text(text, _MAX_FILE_CONTEXT_CHARS)})
+            # Full content: with search/replace the model must quote regions
+            # verbatim. The overall prompt is still bounded by max_input_chars.
+            contexts.append({"path": rel, "content": text})
             if len(contexts) >= _MAX_CONTEXT_FILES:
                 break
         return contexts

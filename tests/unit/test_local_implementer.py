@@ -357,3 +357,15 @@ def test_validate_sr_targets_rejects_traversal_and_forbidden() -> None:
 def test_validate_sr_targets_rejects_empty_list() -> None:
     with pytest.raises(DiffPolicyError):
         validate_search_replace_targets(make_contract(), [])
+
+
+def test_file_context_shows_large_allowed_file_in_full(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    init_repo(repo)
+    big = "\n".join(f"line_{i} = {i}" for i in range(600)) + "\n"  # > 4000 chars
+    (repo / "src" / "big.py").write_text(big, encoding="utf-8")
+    contract = make_contract(allowed_files=["src/**"])
+    impl = LocalImplementer(FakeGateway([]), roles_dir=Path("config/roles"), reports_dir=tmp_path)
+    context = impl._file_context(contract, repo.resolve())
+    big_entry = next(entry for entry in context if entry["path"] == "src/big.py")
+    assert big_entry["content"] == big  # full content, not truncated
