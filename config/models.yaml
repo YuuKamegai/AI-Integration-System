@@ -10,6 +10,13 @@ models:
     timeout_seconds: 180
     max_context_tokens: 16000
 
+  local_lemonade:
+    provider: lemonade
+    model: Qwen2.5-Coder-7B-Instruct-Hybrid   # served by AMD Lemonade on the Ryzen AI NPU
+    base_url: http://localhost:13305/v1
+    timeout_seconds: 300
+    max_context_tokens: 4096                   # Hybrid recipe ctx_size
+
   cloud_planner:
     provider: anthropic
     model: claude-opus-4-8                 # session default (Opus 4.8)

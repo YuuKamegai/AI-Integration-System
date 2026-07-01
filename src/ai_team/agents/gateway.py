@@ -371,3 +371,27 @@ class OllamaGateway:
         self._audit_log.parent.mkdir(parents=True, exist_ok=True)
         with self._audit_log.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+_SUPPORTED_LOCAL_PROVIDERS = frozenset({"ollama", "openai_compatible", "lemonade"})
+
+
+def build_structured_gateway(
+    config: ModelConfig,
+    *,
+    audit_log: Path | None = None,
+    client: httpx.Client | None = None,
+) -> OllamaGateway:
+    """Build the OpenAI-compatible structured gateway for a local model.
+
+    The gateway speaks the OpenAI ``/chat/completions`` API, so it works against
+    any OpenAI-compatible local server (Ollama, AMD Lemonade, ...); only
+    ``base_url``/``model`` differ. Unknown providers are rejected to catch
+    config typos early.
+    """
+    if config.provider not in _SUPPORTED_LOCAL_PROVIDERS:
+        raise ValueError(
+            f"unsupported local provider {config.provider!r}; "
+            f"expected one of {sorted(_SUPPORTED_LOCAL_PROVIDERS)}"
+        )
+    return OllamaGateway(config, audit_log=audit_log, client=client)

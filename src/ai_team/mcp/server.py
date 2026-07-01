@@ -17,7 +17,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..agents.base import AgentContext, StructuredGateway
-from ..agents.gateway import ModelConfig, OllamaGateway
+from ..agents.gateway import ModelConfig, build_structured_gateway
 from ..agents.read_only import build_agent
 from ..agents.settings import AgentSettings
 from ..domain.contract_loader import load_contract
@@ -237,7 +237,9 @@ class McpToolService:
     def _build_gateway(self) -> StructuredGateway:
         config = load_config(self._config_dir)
         model_config = ModelConfig.from_models_yaml(config.models, key="local_default")
-        return OllamaGateway(model_config, audit_log=self._reports_dir / "ollama-audit.jsonl")
+        return build_structured_gateway(
+            model_config, audit_log=self._reports_dir / "ollama-audit.jsonl"
+        )
 
     def _read_allowed_text(self, raw_path: str, contract: Any) -> str:
         path = Path(raw_path).resolve()
