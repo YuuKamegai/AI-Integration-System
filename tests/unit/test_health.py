@@ -32,7 +32,7 @@ def test_check_ollama_not_ok_when_probe_raises() -> None:
 
 
 def test_run_doctor_returns_all_checks() -> None:
-    results = run_doctor(ollama_probe=lambda url: True)
+    results = run_doctor(ollama_probe=lambda url: True, lemonade_probe=lambda _url: True)
     names = {r.name for r in results}
     assert {"python", "git", "ollama"} <= names
 

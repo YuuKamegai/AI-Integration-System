@@ -39,7 +39,7 @@ _HISTORY_PATH = _CONTRACTS_DIR / "contract-history.jsonl"
 
 @app.command()
 def doctor() -> None:
-    """Check that Python, Git and Ollama are available."""
+    """Check that Python, Git, Ollama and Lemonade are available."""
     settings = Settings()
     results = run_doctor(
         ollama_base_url=settings.ollama_base_url,
