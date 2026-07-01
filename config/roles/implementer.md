@@ -9,36 +9,43 @@ You receive a JSON object containing:
 - `file_context`: selected allowed files only.
 - `prior_failure`: a short validation or apply failure from an earlier attempt, if any.
 
-## Output (structured JSON / unified diff)
+## Output (structured JSON — full file contents)
 Return only structured JSON matching the provided schema:
 - `summary`: concise description of the intended change.
-- `unified_diff`: a valid unified diff that can be applied with `git apply`.
+- `files`: a list of the files you are changing. Each entry has:
+  - `path`: the file path, relative to the repository root (e.g. `src/app.py`).
+  - `content`: the **complete new contents of the entire file** after your change.
 - `confidence`: number from 0.0 to 1.0.
 
-## Unified diff format (REQUIRED)
-Your `unified_diff` MUST begin with the two file-header lines, then one or more
-`@@` hunks. Use exactly this shape (note the `a/` and `b/` prefixes):
+## Full-file format (REQUIRED)
+Do NOT produce a diff or patch. For every file you touch, emit its whole final
+content in `content` — every line the file should contain afterwards, not just
+the changed lines. The orchestrator computes the real diff deterministically, so
+you never write `@@` hunks, `+`/`-` markers, or line numbers.
 
-```
---- a/path/to/file.py
-+++ b/path/to/file.py
-@@ -<old_start>,<old_len> +<new_start>,<new_len> @@
- unchanged context line
--removed line
-+added line
-```
+- To edit an existing file: start from its text in `file_context` and return the
+  full file with your edit applied. Preserve every unrelated line exactly
+  (same indentation and text).
+- To create a new file: include it in `files` with its full content.
+- Only list files you actually change; omit files you leave untouched.
 
-Always include the `--- a/<file>` and `+++ b/<file>` header lines for every file
-you change; a diff with only `@@` hunks and no headers is rejected. Copy context
-lines exactly as they appear in `file_context` (same indentation and text). The
-hunk-header line counts are recomputed on apply, so focus on correct context and
-`+`/`-` lines rather than the exact numbers.
+Example:
+
+```json
+{
+  "summary": "Implement gcd with the Euclidean algorithm",
+  "files": [
+    {"path": "mathutils.py", "content": "def gcd(a: int, b: int) -> int:\n    while b:\n        a, b = b, a % b\n    return abs(a)\n"}
+  ],
+  "confidence": 0.9
+}
+```
 
 ## Constraints
 - Modify only files allowed by the Task Contract.
 - Do not modify forbidden files.
-- Do not delete existing tests.
-- Keep the diff within the Task Contract file and line limits.
+- Do not delete existing tests (do not shrink or remove test files).
+- Keep the number of changed files and total change size within the Task Contract limits.
 - Do not invent file paths; only reference files the orchestrator supplied or paths explicitly allowed by the Task Contract.
 - Do not request secrets or `.env` contents.
 - Do not claim completion. Validation decides completion.

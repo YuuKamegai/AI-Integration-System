@@ -18,7 +18,7 @@ from ..fsguard import escapes_root
 from ..domain import AgentResult, TaskContract
 from ..domain.enums import Role
 from ..validation.pipeline import ValidationPipeline, ValidationReport
-from .diff import DiffPolicyError, enforce_diff_policy, parse_unified_diff
+from .diff import DiffPolicyError, FileEdit, validate_edit_targets
 
 _GIT_TIMEOUT_SECONDS = 60
 _MAX_CONTEXT_FILES = 8
@@ -26,12 +26,19 @@ _MAX_FILE_CONTEXT_CHARS = 4000
 
 
 class ImplementerPatch(BaseModel):
-    """Structured model output carrying the required unified diff."""
+    """Structured model output carrying full-file replacements.
+
+    The model returns the complete new content of each file it wants to change,
+    not a unified diff. The orchestrator writes the files and derives the real
+    diff deterministically with ``git`` — this removes the fragile line-number
+    arithmetic (miscounted ``@@`` headers, missing ``-`` lines) that small local
+    models produce unreliably.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     summary: str
-    unified_diff: str
+    files: list[FileEdit]
     confidence: float = Field(ge=0.0, le=1.0)
 
 
@@ -82,10 +89,10 @@ class LocalImplementer:
             attempts_used = attempt
             try:
                 patch = self._request_patch(contract, worktree, prior_failure=prior_failure)
-                parsed = parse_unified_diff(patch.unified_diff)
-                enforce_diff_policy(contract, parsed)
-                self._git_apply(worktree, patch.unified_diff, check=True)
-                self._git_apply(worktree, patch.unified_diff, check=False)
+                validate_edit_targets(contract, patch.files)
+                # _apply_edits self-reverts and re-raises on partial failure, so a
+                # caught error here always leaves the worktree clean.
+                created = self._apply_edits(worktree, patch.files)
             except (DiffPolicyError, GatewayError, LocalImplementationError) as exc:
                 last_issue = str(exc)
                 prior_failure = last_issue
@@ -104,7 +111,7 @@ class LocalImplementer:
                     agent_result=AgentResult(
                         summary=patch.summary,
                         changed_files=status.changed_files,
-                        commands_run=["git apply --check", "git apply"],
+                        commands_run=["write-files", "git diff"],
                         unresolved_issues=[],
                         confidence=patch.confidence,
                     ),
@@ -113,10 +120,9 @@ class LocalImplementer:
 
             last_issue = self._summarize_validation_failure(last_report)
             try:
-                self._git_apply(worktree, patch.unified_diff, check=True, reverse=True)
-                self._git_apply(worktree, patch.unified_diff, check=False, reverse=True)
+                self._revert_edits(worktree, patch.files, created)
             except LocalImplementationError as exc:
-                last_issue = f"validation failed and patch could not be reverted: {exc}"
+                last_issue = f"validation failed and edits could not be reverted: {exc}"
                 break
             if attempt < max_attempts:
                 prior_failure = last_issue
@@ -127,7 +133,7 @@ class LocalImplementer:
             agent_result=AgentResult(
                 summary="local implementation failed",
                 changed_files=self._safe_changed_files(worktree),
-                commands_run=["git apply --check"],
+                commands_run=["write-files"],
                 unresolved_issues=[last_issue],
                 confidence=0.0,
             ),
@@ -205,19 +211,47 @@ class LocalImplementer:
             ".dll",
         }
 
-    def _git_apply(
-        self, worktree: Path, diff_text: str, *, check: bool, reverse: bool = False
+    def _apply_edits(self, worktree: Path, edits: list[FileEdit]) -> list[str]:
+        """Write full-file edits into the worktree; return newly-created paths.
+
+        The returned list drives revert: created files are deleted, pre-existing
+        tracked files are restored from ``HEAD``.
+        """
+        created: list[str] = []
+        written: list[FileEdit] = []
+        try:
+            for edit in edits:
+                target = (worktree / edit.path).resolve()
+                # Defense-in-depth beyond validate_edit_targets: never write through
+                # a path (or symlink) that resolves outside the isolated worktree.
+                if escapes_root(target, worktree):
+                    raise LocalImplementationError(
+                        f"edit path escapes the worktree: {edit.path!r}"
+                    )
+                if not target.exists():
+                    created.append(edit.path)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(edit.content, encoding="utf-8")
+                written.append(edit)
+        except (OSError, LocalImplementationError):
+            # Roll back this attempt's partial writes so the next attempt (or the
+            # failure path) sees a worktree that still matches HEAD.
+            self._revert_edits(worktree, written, created)
+            raise
+        return created
+
+    def _revert_edits(
+        self, worktree: Path, edits: list[FileEdit], created: Sequence[str]
     ) -> None:
-        # --recount: ignore the line counts in @@ hunk headers and recompute them
-        # from the hunk body. Local models reliably produce correct context lines
-        # but often miscount hunk headers; without this an otherwise-correct patch
-        # is rejected as "corrupt patch". Path/boundary safety is unaffected.
-        args = ["git", "apply", "--recount"]
-        if check:
-            args.append("--check")
-        if reverse:
-            args.append("--reverse")
-        self._run_git(args, worktree, input_text=diff_text)
+        """Undo one attempt's writes, leaving the worktree as clean as HEAD."""
+        created_set = set(created)
+        for edit in edits:
+            if edit.path in created_set:
+                target = (worktree / edit.path).resolve()
+                if target.exists() and not escapes_root(target, worktree):
+                    target.unlink()
+            else:
+                self._run_git(["git", "checkout", "HEAD", "--", edit.path], worktree)
 
     def _measured_status(self, worktree: Path) -> _MeasuredStatus:
         porcelain = self._run_git(["git", "status", "--porcelain", "--untracked-files=all"], worktree)
