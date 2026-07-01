@@ -14,10 +14,12 @@ from ai_team.implementation import ImplementerPatch, LocalImplementer
 from ai_team.implementation.diff import (
     DiffPolicyError,
     FileEdit,
+    SearchReplaceEdit,
     count_changed_diff_lines,
     enforce_diff_policy,
     parse_unified_diff,
     validate_edit_targets,
+    validate_search_replace_targets,
 )
 from ai_team.validation.pipeline import ValidationPipeline
 
@@ -374,3 +376,47 @@ def test_final_validation_failure_removes_created_file(tmp_path: Path) -> None:
     # A newly-created file must be removed on revert, leaving a clean worktree.
     assert not (repo / "src" / "new.py").exists()
     assert run_git(repo, "status", "--porcelain") == ""
+
+
+def sredit(path: str, search: str = "x\n", replace: str = "y\n") -> SearchReplaceEdit:
+    return SearchReplaceEdit(path=path, search=search, replace=replace)
+
+
+def test_validate_sr_targets_accepts_in_scope_distinct_paths() -> None:
+    validate_search_replace_targets(
+        make_contract(),
+        [sredit("src/app.py"), sredit("tests/test_app.py")],
+    )
+
+
+def test_validate_sr_targets_allows_duplicate_paths() -> None:
+    # Multiple blocks may target one file; this must NOT be rejected.
+    validate_search_replace_targets(
+        make_contract(),
+        [sredit("src/app.py", "a\n", "b\n"), sredit("src/app.py", "c\n", "d\n")],
+    )
+
+
+def test_validate_sr_targets_counts_distinct_paths_for_limit() -> None:
+    contract = make_contract(limits={
+        "max_changed_files": 1, "max_diff_lines": 20,
+        "max_attempts": 2, "timeout_seconds": 5,
+    })
+    # Two blocks, one file -> within the 1-file limit.
+    validate_search_replace_targets(
+        contract, [sredit("src/app.py", "a\n", "b\n"), sredit("src/app.py", "c\n", "d\n")]
+    )
+    with pytest.raises(DiffPolicyError, match="exceeds limit"):
+        validate_search_replace_targets(contract, [sredit("src/a.py"), sredit("src/b.py")])
+
+
+def test_validate_sr_targets_rejects_traversal_and_forbidden() -> None:
+    with pytest.raises(DiffPolicyError, match="traversal"):
+        validate_search_replace_targets(make_contract(), [sredit("../secret.txt")])
+    with pytest.raises(DiffPolicyError, match="forbidden"):
+        validate_search_replace_targets(make_contract(), [sredit(".env")])
+
+
+def test_validate_sr_targets_rejects_empty_list() -> None:
+    with pytest.raises(DiffPolicyError):
+        validate_search_replace_targets(make_contract(), [])

@@ -49,6 +49,22 @@ class FileEdit(BaseModel):
     content: str
 
 
+class SearchReplaceEdit(BaseModel):
+    """One anchor-based edit produced by the implementer model.
+
+    ``search`` is a verbatim snippet to locate in the file (empty == create a new
+    file); ``replace`` is what to put in its place (empty == pure deletion). The
+    orchestrator locates ``search`` deterministically — no line numbers — and
+    derives the real diff with ``git`` afterwards.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    path: str
+    search: str
+    replace: str
+
+
 def validate_edit_targets(contract: TaskContract, edits: list[FileEdit]) -> None:
     """Validate full-file edit *targets* against contract policy before writing.
 
@@ -79,6 +95,38 @@ def validate_edit_targets(contract: TaskContract, edits: list[FileEdit]) -> None
         violations.append(f"forbidden files changed: {', '.join(forbidden)}")
     if contract.allowed_files:
         outside = [p for p in normalized if not _matches_any(p, contract.allowed_files)]
+        if outside:
+            violations.append(f"files outside allowed scope: {', '.join(outside)}")
+    if violations:
+        raise DiffPolicyError("; ".join(violations))
+
+
+def validate_search_replace_targets(
+    contract: TaskContract, edits: list["SearchReplaceEdit"]
+) -> None:
+    """Validate edit *targets* against contract policy before applying.
+
+    Path safety and file scope only. Duplicate paths are allowed (multiple blocks
+    may edit one file); count / forbidden / allowed-scope checks operate on the
+    set of distinct paths. Diff size is enforced post-apply by the pipeline.
+    """
+    if not edits:
+        raise DiffPolicyError("no file edits provided")
+    for edit in edits:
+        _validate_relative_path(edit.path)
+
+    distinct = sorted({edit.path.replace("\\", "/") for edit in edits})
+    violations: list[str] = []
+    if len(distinct) > contract.limits.max_changed_files:
+        violations.append(
+            f"{len(distinct)} changed files exceeds limit "
+            f"{contract.limits.max_changed_files}"
+        )
+    forbidden = [p for p in distinct if _matches_any(p, contract.forbidden_files)]
+    if forbidden:
+        violations.append(f"forbidden files changed: {', '.join(forbidden)}")
+    if contract.allowed_files:
+        outside = [p for p in distinct if not _matches_any(p, contract.allowed_files)]
         if outside:
             violations.append(f"files outside allowed scope: {', '.join(outside)}")
     if violations:
