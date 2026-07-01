@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from .server import McpToolService, create_tool_manifest
 
 _DEFAULT_PROTOCOL_VERSION = "2025-06-18"
+_FRAMING_KEY = "__ai_team_stdio_framing"
 
 
 class McpStdioServer:
@@ -40,9 +41,10 @@ class McpStdioServer:
             message = _read_message(in_stream)
             if message is None:
                 return
+            framing = str(message.pop(_FRAMING_KEY, "content-length"))
             response = self.handle_message(message)
             if response is not None:
-                _write_message(out_stream, response)
+                _write_message(out_stream, response, framing=framing)
 
     def handle_message(self, message: dict[str, Any]) -> dict[str, Any] | None:
         """Handle one JSON-RPC request or notification."""
@@ -156,6 +158,13 @@ def _read_message(stream: BinaryIO) -> dict[str, Any] | None:
     first = stream.readline()
     if first == b"":
         return None
+    stripped = first.strip()
+    if stripped.startswith(b"{"):
+        parsed = json.loads(stripped.decode("utf-8"))
+        if not isinstance(parsed, dict):
+            raise ValueError("expected JSON-RPC object")
+        parsed[_FRAMING_KEY] = "json-line"
+        return parsed
     line = first
     while line not in {b"\r\n", b"\n", b""}:
         decoded = line.decode("ascii", errors="replace").strip()
@@ -182,8 +191,14 @@ def _read_message(stream: BinaryIO) -> dict[str, Any] | None:
     return parsed
 
 
-def _write_message(stream: BinaryIO, message: dict[str, Any]) -> None:
+def _write_message(
+    stream: BinaryIO, message: dict[str, Any], *, framing: str = "content-length"
+) -> None:
     body = json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if framing == "json-line":
+        stream.write(body + b"\n")
+        stream.flush()
+        return
     stream.write(f"Content-Length: {len(body)}\r\n\r\n".encode("ascii"))
     stream.write(body)
     stream.flush()

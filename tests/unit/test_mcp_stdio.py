@@ -119,3 +119,15 @@ def test_serve_reads_and_writes_content_length_framed_messages() -> None:
     _, payload = raw.split(b"\r\n\r\n", 1)
     response = json.loads(payload.decode("utf-8"))
     assert response == {"jsonrpc": "2.0", "id": 5, "result": {}}
+
+
+def test_serve_accepts_newline_delimited_json_messages() -> None:
+    body = b'{"jsonrpc":"2.0","id":6,"method":"ping"}\n'
+    stdin = BytesIO(body)
+    stdout = BytesIO()
+
+    make_server().serve(stdin, stdout)
+
+    raw = stdout.getvalue()
+    response = json.loads(raw.decode("utf-8"))
+    assert response == {"jsonrpc": "2.0", "id": 6, "result": {}}
