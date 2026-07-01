@@ -22,6 +22,22 @@ models:
     timeout_seconds: 180
     max_context_tokens: 16000
 
+  # On-demand escalation model for hard tasks needing more capability than the
+  # 7B-Hybrid. NOT resident: launched via scripts/dev/serve_escalation_30b.py,
+  # which frees memory then starts a standalone llama.cpp (Vulkan/iGPU) server
+  # with the tested recipe. 30B (17.3 GB Q4) cannot full-offload on the 860M
+  # (17.3 GB VRAM), so n_gpu_layers is capped at 40 (43 OOMs on the KV cache).
+  # ~10 tok/s once other models are unloaded. See memory: apu-npu-only-fast-path.
+  local_escalation:
+    provider: lemonade_llamacpp            # standalone llama.cpp server, NOT the 13305 Lemonade daemon
+    model: unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf
+    base_url: http://localhost:8055/v1
+    timeout_seconds: 600
+    max_context_tokens: 4096
+    launch:
+      n_gpu_layers: 40                     # max that fits VRAM incl. KV at ctx 4096
+      free_memory_first: true              # unload Lemonade/Ollama residents before starting
+
   cloud_planner:
     provider: anthropic
     model: claude-opus-4-8                 # session default (Opus 4.8)
