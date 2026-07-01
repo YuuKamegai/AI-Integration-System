@@ -5,7 +5,7 @@
 models:
   local_default:
     provider: ollama
-    model: qwen2.5-coder:7b                # installed via Ollama (4.7 GB)
+    model: qwen2.5-coder:14b               # installed via Ollama (~9 GB Q4)
     base_url: http://localhost:11434/v1
     timeout_seconds: 180
     max_context_tokens: 16000
