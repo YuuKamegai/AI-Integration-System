@@ -90,8 +90,10 @@ to the same file apply in list order, each against the running buffer):
 4. `search == ""` (new file): the target must **not** already exist → create it with
    `replace`; if it already exists → **hard fail** (ambiguous whole-file overwrite).
 5. `search == replace` → **reject** as a no-op.
-6. When writing back, **preserve the file's original newline style** (detect the
-   dominant EOL) so we do not emit spurious CRLF-only diffs.
+6. When writing back an **existing** file, **preserve its original newline style**
+   (detect the dominant EOL) so we do not emit spurious CRLF-only diffs. A **new**
+   file (empty `search`) is written with the `replace` content as-is (LF); git's
+   `autocrlf` handles checkout normalization.
 
 Every failure returns a precise reason (e.g. `"path src/app.py, block 2: no unique
 match"`) that flows into the existing `prior_failure` retry feedback in
