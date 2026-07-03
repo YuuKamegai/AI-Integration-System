@@ -173,21 +173,17 @@ def stop(
 def mcp_serve(
     config_dir: Path = typer.Option(Path("config"), "--config-dir", help="Config directory"),
     roles_dir: Path = typer.Option(Path("config/roles"), "--roles-dir", help="Role prompt directory"),
-    reports_dir: Path = typer.Option(
-        Path(".ai-team/reports"), "--reports-dir", help="MCP reports/audit directory"
-    ),
-    db: Path = typer.Option(Path(".ai-team/ai_team.db"), "--db", help="Orchestrator SQLite DB"),
 ) -> None:
-    """Run the ai-team MCP server over stdio for Codex/Claude."""
+    """Run the ai-team MCP server over stdio for Codex/Claude.
+
+    Orchestrator state (task DB + reports) is resolved per target repo from each
+    Task Contract's repository path, so no fixed --db/--reports-dir is needed.
+    """
 
     def build_service() -> McpToolService:
-        store = PersistentOrchestratorStore(db)
-        store.init_db()
         return McpToolService(
             config_dir=config_dir,
             roles_dir=roles_dir,
-            reports_dir=reports_dir,
-            store=store,
         )
 
     McpStdioServer(build_service).serve()

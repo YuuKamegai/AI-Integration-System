@@ -8,11 +8,7 @@
         "--config-dir",
         "C:\\Users\\yuu18\\ai-agent-integration\\config",
         "--roles-dir",
-        "C:\\Users\\yuu18\\ai-agent-integration\\config\\roles",
-        "--reports-dir",
-        "C:\\Users\\yuu18\\ai-agent-integration\\.ai-team\\reports",
-        "--db",
-        "C:\\Users\\yuu18\\ai-agent-integration\\.ai-team\\ai_team.db"
+        "C:\\Users\\yuu18\\ai-agent-integration\\config\\roles"
       ]
     }
   }
