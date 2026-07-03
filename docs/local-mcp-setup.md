@@ -66,11 +66,29 @@ as connected.
 
 - `delegate_local_readonly`: run a read-only local agent from a Task Contract.
 - `delegate_local_implementation`: request a low-risk local implementation.
-- `get_task_status`: read persisted task state from SQLite.
-- `get_validation_report`: read persisted validation results.
+- `get_task_status`: read persisted task state from SQLite (requires `repo_path`).
+- `get_validation_report`: read persisted validation results (requires `repo_path`).
 
 Implementation delegation rejects high-risk tasks and still depends on measured
 validation. The model's self-report is not treated as completion.
+
+## Per-repo state
+
+Orchestrator state for a delegated repo lives under that repo's own tree at
+`<repo>/.ai-team/` — the task DB (`ai_team.db`) and reports (`reports/`) — derived
+from the Task Contract's `repository.path` (the main repo root, never the linked
+worktree). This makes the server usable from any session against any target repo;
+nothing is written under `ai-agent-integration/.ai-team/` for other repos.
+
+Because of this, `mcp serve` no longer takes `--config-dir`'s siblings `--db` /
+`--reports-dir` — those paths are derived per repo. Only `--config-dir` and
+`--roles-dir` (central) remain.
+
+Recommend each target repo add `.ai-team/` to its `.gitignore`; the server does
+not modify the target repo's `.gitignore`.
+
+The two status tools therefore require a `repo_path` argument identifying which
+repo's store to read.
 
 ## Quick Smoke Test
 
