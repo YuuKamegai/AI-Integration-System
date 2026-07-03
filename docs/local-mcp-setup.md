@@ -17,29 +17,50 @@ Start Ollama before using the local agent tools. Then verify:
 uv run ai-team doctor
 ```
 
-## Codex CLI / Codex Desktop
+## Launch command
 
-Codex reads project-scoped MCP config from `.codex/config.toml` when the project
-is trusted. This checkout is already marked trusted in the current user's global
-Codex config.
+Both clients launch the same stdio server: the venv entry point invoked by
+**absolute path**. This avoids a PATH lookup for `uv`, skips the startup
+dependency-sync / network check, and works from any cwd — which is what makes the
+server connect reliably in every session, including globally.
 
-The configured MCP server is:
-
-```toml
-[mcp_servers.ai_team_local]
-command = "uv"
-args = ["--directory", "C:\\Users\\yuu18\\ai-agent-integration", "run", "ai-team", "mcp", "serve"]
+```
+C:\Users\yuu18\ai-agent-integration\.venv\Scripts\ai-team.exe mcp serve \
+  --config-dir  C:\Users\yuu18\ai-agent-integration\config \
+  --roles-dir   C:\Users\yuu18\ai-agent-integration\config\roles \
+  --reports-dir C:\Users\yuu18\ai-agent-integration\.ai-team\reports \
+  --db          C:\Users\yuu18\ai-agent-integration\.ai-team\ai_team.db
 ```
 
-Restart Codex or open a new Codex thread after changing MCP config. In the Codex
-CLI TUI, `/mcp` should show `ai_team_local`.
+Keep the project-scoped and global config blocks in sync with this command.
 
-## Claude
+## Codex CLI / Codex Desktop
 
-`.mcp.json` contains the same local server command for Claude-compatible MCP
-clients that support project MCP files. If your Claude client requires a global
-desktop config instead, copy the `mcpServers.ai-team-local` entry from
-`.mcp.json` into that client config and restart Claude.
+Codex is configured **both** ways so `ai_team_local` is available by default:
+
+- **Project scope** — `.codex/config.toml` in this checkout (used when the project
+  is trusted; this checkout is already marked trusted in the user's global config).
+- **Global scope** — the matching `[mcp_servers.ai_team_local]` block in
+  `~/.codex/config.toml`, so the tools are available from any directory/session.
+
+Both blocks set per-tool approval modes (read-only tools auto-approved,
+`delegate_local_implementation` prompts). Restart Codex or open a new thread after
+changing MCP config. In the Codex CLI TUI, `/mcp` should show `ai_team_local`.
+
+## Claude Code
+
+Claude is configured **both** ways to match Codex:
+
+- **Project scope** — `.mcp.json` declares the server, and
+  `.claude/settings.local.json` lists it under `enabledMcpjsonServers` so it is
+  auto-approved when Claude is opened in this repo.
+- **Global scope** — a user-scoped server (added via
+  `claude mcp add --scope user ai-team-local …`) so the tools are available from
+  any directory/session, like Codex.
+
+Restart Claude or start a new session after changing MCP config. Verify with
+`claude mcp list` (CLI) or `/mcp` (interactive), which should show `ai-team-local`
+as connected.
 
 ## Available Tools
 

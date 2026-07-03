@@ -125,8 +125,15 @@ session (any repo) → delegate_local_implementation(contract_path, worktree_pat
   → reports = reports_for(repo_root)     [<repo>/.ai-team/reports]
   → CommandRunner + ValidationPipeline run in worktree_path, reports → <repo>
   → LocalImplementer runs; all validators green ⇒ completed
-  → task + validation persisted in <repo>/.ai-team/ai_team.db
+  → validation reports + audit written under <repo>/.ai-team/reports
 ```
+
+**Note on persistence:** `delegate_local_implementation` does **not** write the
+task DB today — it runs the pipeline and returns the result. The store is read
+only by `get_task_status` / `get_validation_report` (serving tasks created by
+the CLI / persistent orchestrator). This work does **not** add DB persistence to
+the implementation path (out of scope); it only relocates *where* reports are
+written (per-repo) and *which* DB the status tools read (per-repo).
 
 ## 5. Impact on the target repo
 
@@ -154,13 +161,15 @@ session (any repo) → delegate_local_implementation(contract_path, worktree_pat
 Unit:
 - `store_for(repo_root)` creates a distinct DB at `<repo>/.ai-team/ai_team.db`
   per repo and caches by root; a second repo gets its own DB.
-- `delegate_local_implementation` with a contract pointing at repo B writes task
-  + validation state under repo B's `.ai-team`, and **nothing** under the
-  central ai-agent-integration dir.
-- reports (Ollama audit `ollama-audit.jsonl`, command outputs) land under
-  `<repo>/.ai-team/reports`.
+- `delegate_local_implementation` with a contract pointing at repo B writes its
+  reports (Ollama audit `ollama-audit.jsonl`, command outputs, validation
+  reports) under repo B's `.ai-team/reports`, and **nothing** under the central
+  ai-agent-integration dir.
+- `delegate_local_readonly` writes its audit under the contract repo's
+  `.ai-team/reports`.
 - `get_task_status(task_id, repo_path)` returns the task from the correct repo's
-  DB; a wrong `repo_path` returns `ok:false / unknown task`.
+  DB (seeded via `store_for(repo_path)`); a wrong `repo_path` returns
+  `ok:false / unknown task`.
 - `get_validation_report(task_id, repo_path)` reads the correct repo's runs.
 - `create_tool_manifest()` advertises `repo_path` as required for both status
   tools.
