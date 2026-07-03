@@ -70,8 +70,11 @@ def create_tool_manifest() -> McpToolManifest:
                 description="Return persisted orchestrator task status.",
                 input_schema={
                     "type": "object",
-                    "required": ["task_id"],
-                    "properties": {"task_id": {"type": "string"}},
+                    "required": ["task_id", "repo_path"],
+                    "properties": {
+                        "task_id": {"type": "string"},
+                        "repo_path": {"type": "string"},
+                    },
                 },
             ),
             McpToolSpec(
@@ -79,8 +82,11 @@ def create_tool_manifest() -> McpToolManifest:
                 description="Return persisted validation results for a task.",
                 input_schema={
                     "type": "object",
-                    "required": ["task_id"],
-                    "properties": {"task_id": {"type": "string"}},
+                    "required": ["task_id", "repo_path"],
+                    "properties": {
+                        "task_id": {"type": "string"},
+                        "repo_path": {"type": "string"},
+                    },
                 },
             ),
             McpToolSpec(
@@ -107,15 +113,38 @@ class McpToolService:
         *,
         config_dir: Path,
         roles_dir: Path,
-        reports_dir: Path,
-        store: PersistentOrchestratorStore,
-        gateway_factory: Callable[[], StructuredGateway] | None = None,
+        store_factory: Callable[[Path], PersistentOrchestratorStore] | None = None,
+        gateway_factory: Callable[[Path], StructuredGateway] | None = None,
     ) -> None:
         self._config_dir = config_dir
         self._roles_dir = roles_dir
-        self._reports_dir = reports_dir
-        self._store = store
+        self._store_factory = store_factory or self._default_store_factory
         self._gateway_factory = gateway_factory or self._build_gateway
+        self._stores: dict[Path, PersistentOrchestratorStore] = {}
+
+    @staticmethod
+    def _state_root(repo_root: Path) -> Path:
+        return repo_root.resolve() / ".ai-team"
+
+    @classmethod
+    def _reports_for(cls, repo_root: Path) -> Path:
+        return cls._state_root(repo_root) / "reports"
+
+    @staticmethod
+    def _default_store_factory(repo_root: Path) -> PersistentOrchestratorStore:
+        db_path = repo_root.resolve() / ".ai-team" / "ai_team.db"
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        store = PersistentOrchestratorStore(db_path)
+        store.init_db()
+        return store
+
+    def _store_for(self, repo_root: Path) -> PersistentOrchestratorStore:
+        key = repo_root.resolve()
+        store = self._stores.get(key)
+        if store is None:
+            store = self._store_factory(key)
+            self._stores[key] = store
+        return store
 
     def delegate_local_readonly(
         self,
@@ -126,13 +155,14 @@ class McpToolService:
     ) -> dict[str, Any]:
         """Run one of the read-only local agents for ``contract_path``."""
         contract = load_contract(Path(contract_path))
+        reports_dir = self._reports_for(Path(contract.repository.path))
         settings = AgentSettings.load(self._config_dir)
         agent = build_agent(
             contract.role,
-            self._gateway_factory(),
+            self._gateway_factory(reports_dir),
             settings,
             self._roles_dir,
-            self._reports_dir,
+            reports_dir,
         )
         ctx = AgentContext(
             repo_root=Path(contract.repository.path) if contract.role is Role.REPOSITORY_SCOUT else None,
@@ -152,19 +182,21 @@ class McpToolService:
             "result": outcome.result.model_dump(mode="json"),
         }
 
-    def get_task_status(self, task_id: str) -> dict[str, Any]:
-        """Return persisted status for ``task_id``."""
-        task = self._store.get_task(task_id)
+    def get_task_status(self, task_id: str, repo_path: str) -> dict[str, Any]:
+        """Return persisted status for ``task_id`` from the given repo's store."""
+        store = self._store_for(Path(repo_path))
+        task = store.get_task(task_id)
         if task is None:
             return {"ok": False, "reason": f"unknown task: {task_id}"}
         return {"ok": True, "task": task.model_dump(mode="json")}
 
-    def get_validation_report(self, task_id: str) -> dict[str, Any]:
+    def get_validation_report(self, task_id: str, repo_path: str) -> dict[str, Any]:
         """Return persisted validation results; never converts missing/failing tests into success."""
-        task = self._store.get_task(task_id)
+        store = self._store_for(Path(repo_path))
+        task = store.get_task(task_id)
         if task is None:
             return {"ok": False, "reason": f"unknown task: {task_id}"}
-        rows = self._store.validation_runs(task_id)
+        rows = store.validation_runs(task_id)
         validation_ok = bool(rows) and all(row.status == "passed" for row in rows)
         return {
             "ok": True,
@@ -200,24 +232,26 @@ class McpToolService:
                 "reasons": report.risk.reasons,
             }
         worktree = self._implementation_worktree(contract, worktree_path)
+        repo_root = Path(contract.repository.path)
+        reports_dir = self._reports_for(repo_root)
         runner = CommandRunner.from_config_dir(
             config_dir=self._config_dir,
             worktree_root=worktree,
-            output_dir=self._reports_dir / "commands",
+            output_dir=reports_dir / "commands",
             timeout_seconds=contract.limits.timeout_seconds,
         )
         pipeline = ValidationPipeline.from_config_dir(
             config_dir=self._config_dir,
             contract=contract,
             worktree_root=worktree,
-            reports_dir=self._reports_dir,
+            reports_dir=reports_dir,
             runner=runner,
             command_validators=self._command_validators(contract),
         )
         result = LocalImplementer(
-            self._gateway_factory(),
+            self._gateway_factory(reports_dir),
             roles_dir=self._roles_dir,
-            reports_dir=self._reports_dir,
+            reports_dir=reports_dir,
         ).implement(contract=contract, worktree_root=worktree, validation_pipeline=pipeline)
         return {
             "ok": result.ok,
@@ -234,17 +268,17 @@ class McpToolService:
         """Return the supervisor guidance prompt used by Claude/Codex."""
         return (self._roles_dir / "supervisor.md").read_text(encoding="utf-8")
 
-    def _build_gateway(self) -> StructuredGateway:
+    def _build_gateway(self, reports_dir: Path) -> StructuredGateway:
         config = load_config(self._config_dir)
         model_config = ModelConfig.from_models_yaml(config.models, key="local_default")
         return build_structured_gateway(
-            model_config, audit_log=self._reports_dir / "ollama-audit.jsonl"
+            model_config, audit_log=reports_dir / "ollama-audit.jsonl"
         )
 
     def _read_allowed_text(self, raw_path: str, contract: Any) -> str:
         path = Path(raw_path).resolve()
         repo_root = Path(contract.repository.path).resolve()
-        reports_root = self._reports_dir.resolve()
+        reports_root = self._reports_for(Path(contract.repository.path)).resolve()
         if not (
             self._is_relative_to(path, repo_root) or self._is_relative_to(path, reports_root)
         ):

@@ -32,11 +32,11 @@ class FakeService:
             "worktree_path": worktree_path,
         }
 
-    def get_task_status(self, task_id: str) -> dict[str, Any]:
-        return {"ok": True, "task_id": task_id}
+    def get_task_status(self, task_id: str, repo_path: str) -> dict[str, Any]:
+        return {"ok": True, "task_id": task_id, "repo_path": repo_path}
 
-    def get_validation_report(self, task_id: str) -> dict[str, Any]:
-        return {"ok": True, "task_id": task_id, "validation_ok": False}
+    def get_validation_report(self, task_id: str, repo_path: str) -> dict[str, Any]:
+        return {"ok": True, "task_id": task_id, "repo_path": repo_path, "validation_ok": False}
 
 
 def make_server() -> McpStdioServer:

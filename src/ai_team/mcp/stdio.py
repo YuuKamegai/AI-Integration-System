@@ -123,9 +123,15 @@ class McpStdioServer:
                 worktree_path=_optional_str(arguments.get("worktree_path")),
             )
         if name == "get_task_status":
-            return self.service.get_task_status(str(arguments.get("task_id", "")))
+            return self.service.get_task_status(
+                str(arguments.get("task_id", "")),
+                repo_path=str(arguments.get("repo_path", "")),
+            )
         if name == "get_validation_report":
-            return self.service.get_validation_report(str(arguments.get("task_id", "")))
+            return self.service.get_validation_report(
+                str(arguments.get("task_id", "")),
+                repo_path=str(arguments.get("repo_path", "")),
+            )
         raise ValueError(f"unknown ai-team tool: {name}")
 
     @staticmethod

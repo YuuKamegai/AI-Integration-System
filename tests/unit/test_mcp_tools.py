@@ -15,7 +15,6 @@ from ai_team.domain import TaskContract, ValidationResult, ValidationStatus
 from ai_team.implementation import ImplementerPatch
 from ai_team.implementation.diff import SearchReplaceEdit
 from ai_team.mcp.server import McpToolService, create_tool_manifest
-from ai_team.persistence.repository import PersistentOrchestratorStore
 
 
 class FakeGateway:
@@ -68,29 +67,19 @@ def write_contract(path: Path, repo: Path, *, high_risk: bool = False) -> TaskCo
     return TaskContract.model_validate(data)
 
 
-def make_service(tmp_path: Path, store: PersistentOrchestratorStore | None = None) -> McpToolService:
-    store = store or PersistentOrchestratorStore(tmp_path / "state.db")
-    store.init_db()
+def make_service(tmp_path: Path) -> McpToolService:
     return McpToolService(
         config_dir=Path("config"),
         roles_dir=Path("config/roles"),
-        reports_dir=tmp_path / "reports",
-        store=store,
-        gateway_factory=lambda: FakeGateway(),
+        gateway_factory=lambda reports_dir: FakeGateway(),
     )
 
 
-def make_service_with_config(
-    tmp_path: Path, config_dir: Path, store: PersistentOrchestratorStore | None = None
-) -> McpToolService:
-    store = store or PersistentOrchestratorStore(tmp_path / "state.db")
-    store.init_db()
+def make_service_with_config(tmp_path: Path, config_dir: Path) -> McpToolService:
     return McpToolService(
         config_dir=config_dir,
         roles_dir=Path("config/roles"),
-        reports_dir=tmp_path / "reports",
-        store=store,
-        gateway_factory=lambda: FakeGateway(),
+        gateway_factory=lambda reports_dir: FakeGateway(),
     )
 
 
@@ -178,25 +167,36 @@ def test_delegate_local_readonly_runs_agent(tmp_path: Path) -> None:
     assert result["result"]["candidate_files"] == ["app.py"]
 
 
-def test_get_task_status_from_store(tmp_path: Path) -> None:
-    store = PersistentOrchestratorStore(tmp_path / "state.db")
-    store.init_db()
+def test_get_task_status_from_per_repo_store(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    store = McpToolService._default_store_factory(repo)
     contract_path = tmp_path / "contract.yaml"
-    contract = write_contract(contract_path, tmp_path)
+    contract = write_contract(contract_path, repo)
     store.create_task(contract, assigned_model="local")
 
-    status = make_service(tmp_path, store).get_task_status("TASK-1000")
+    status = make_service(tmp_path).get_task_status("TASK-1000", repo_path=str(repo))
 
     assert status["ok"] is True
     assert status["task"]["task_id"] == "TASK-1000"
     assert status["task"]["status"] == "queued"
 
 
+def test_get_task_status_unknown_repo_returns_not_found(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    status = make_service(tmp_path).get_task_status("TASK-1000", repo_path=str(repo))
+
+    assert status["ok"] is False
+    assert "unknown task" in status["reason"]
+
+
 def test_get_validation_report_never_claims_missing_tests_passed(tmp_path: Path) -> None:
-    store = PersistentOrchestratorStore(tmp_path / "state.db")
-    store.init_db()
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    store = McpToolService._default_store_factory(repo)
     contract_path = tmp_path / "contract.yaml"
-    contract = write_contract(contract_path, tmp_path)
+    contract = write_contract(contract_path, repo)
     store.create_task(contract)
     store.record_validation_result(
         "TASK-1000",
@@ -208,11 +208,40 @@ def test_get_validation_report_never_claims_missing_tests_passed(tmp_path: Path)
         ),
     )
 
-    report = make_service(tmp_path, store).get_validation_report("TASK-1000")
+    report = make_service(tmp_path).get_validation_report("TASK-1000", repo_path=str(repo))
 
     assert report["ok"] is True
     assert report["validation_ok"] is False
     assert report["results"][0]["status"] == "failed"
+
+
+def test_manifest_status_tools_require_repo_path() -> None:
+    manifest = create_tool_manifest()
+    by_name = {tool.name: tool for tool in manifest.tools}
+    for name in ("get_task_status", "get_validation_report"):
+        required = by_name[name].input_schema["required"]
+        assert "repo_path" in required
+
+
+def test_implementation_writes_reports_under_contract_repo(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    linked = tmp_path / "linked"
+    init_git_repo(repo)
+    run_git(repo, "worktree", "add", "-b", "task-1000", str(linked))
+    config_dir = tmp_path / "config"
+    write_minimal_config(config_dir)
+    contract_path = tmp_path / "contract.yaml"
+    write_contract(contract_path, repo)
+
+    result = make_service_with_config(tmp_path, config_dir).delegate_local_implementation(
+        str(contract_path),
+        worktree_path=str(linked),
+    )
+
+    assert result["ok"] is True
+    assert (repo / ".ai-team" / "reports").is_dir()
+    # No state leaks into the linked worktree's own tree.
+    assert not (linked / ".ai-team").exists()
 
 
 def test_implementation_tool_requires_contract(tmp_path: Path) -> None:
