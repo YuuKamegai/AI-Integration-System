@@ -105,6 +105,34 @@ update it as the single source of truth for status.
   (`ai/TASK-ID`), record base commit, auto-merge only when low-risk AND all
   validation passes.
 
+### 7.1 Local delegation during subagent-driven-development
+
+This repo ships the `ai-team-local` MCP (local Ollama agents). Its whole point
+is to cut cloud token spend — so when you act as the **controller** executing a
+plan (esp. via `superpowers:subagent-driven-development`, or any per-task
+dispatch loop), extend that skill's per-task **Model Selection** decision with a
+local-vs-cloud routing step *before* dispatching a cloud implementer subagent:
+
+- **Cheap-tier implementation** (1–2 files, complete spec, mechanical, **low
+  risk** by §2 principle 5's escalation triggers) → delegate to
+  `mcp__ai-team-local__delegate_local_implementation` **instead of** a cloud
+  implementer subagent. Preconditions (per the MCP's own contract): a validated
+  **Task Contract** exists, and the target is a **registered git worktree**
+  (`.worktrees/TASK-ID`, never the main tree). The plan's worktree from
+  `superpowers:using-git-worktrees` satisfies this once registered.
+- **Read-only work** (repo exploration, log/diff summarization, first-pass
+  review) → `mcp__ai-team-local__delegate_local_readonly`.
+- **High-risk, multi-file, or design/judgment tasks** → cloud implementer
+  subagent as usual. The MCP fails closed and returns high-risk tasks for
+  human/cloud approval — do not try to force them local.
+- After delegating, gate the result the same way as any other task: real diff +
+  validators + the task-review loop. Never trust the local agent's self-report
+  (§2 principle 1). On `invalid_json` / repeated failure, escalate to the cloud implementer
+  rather than retrying the same local model unchanged.
+
+Selective use is the goal: route the grunt work local, keep cloud reasoning for
+what actually needs it.
+
 ## 8. First CLI surface (target)
 
 `ai-team doctor` · `config show` · `task init|validate|run-readonly|run|status|retry|cancel`
