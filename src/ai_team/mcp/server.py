@@ -155,7 +155,8 @@ class McpToolService:
     ) -> dict[str, Any]:
         """Run one of the read-only local agents for ``contract_path``."""
         contract = load_contract(Path(contract_path))
-        reports_dir = self._reports_for(Path(contract.repository.path))
+        repo_root = self._require_repo_root(contract)
+        reports_dir = self._reports_for(repo_root)
         settings = AgentSettings.load(self._config_dir)
         agent = build_agent(
             contract.role,
@@ -165,10 +166,10 @@ class McpToolService:
             reports_dir,
         )
         ctx = AgentContext(
-            repo_root=Path(contract.repository.path) if contract.role is Role.REPOSITORY_SCOUT else None,
+            repo_root=repo_root if contract.role is Role.REPOSITORY_SCOUT else None,
             objective=contract.objective,
-            log_text=self._read_allowed_text(log_path, contract) if log_path else None,
-            diff_text=self._read_allowed_text(diff_path, contract) if diff_path else None,
+            log_text=self._read_allowed_text(log_path, repo_root) if log_path else None,
+            diff_text=self._read_allowed_text(diff_path, repo_root) if diff_path else None,
         )
         outcome = agent.run(ctx)
         return {
@@ -216,6 +217,15 @@ class McpToolService:
                 "reason": "Task Contract is required before implementation delegation.",
             }
         contract = load_contract(Path(contract_path))
+        try:
+            repo_root = self._require_repo_root(contract)
+        except ValueError as exc:
+            return {
+                "ok": False,
+                "status": "rejected",
+                "task_id": contract.task_id,
+                "reasons": [str(exc)],
+            }
         report = PolicyEngine.from_config_dir(self._config_dir).validate(contract)
         if not report.valid:
             return {
@@ -231,8 +241,7 @@ class McpToolService:
                 "task_id": contract.task_id,
                 "reasons": report.risk.reasons,
             }
-        worktree = self._implementation_worktree(contract, worktree_path)
-        repo_root = Path(contract.repository.path)
+        worktree = self._implementation_worktree(repo_root, worktree_path)
         reports_dir = self._reports_for(repo_root)
         runner = CommandRunner.from_config_dir(
             config_dir=self._config_dir,
@@ -275,18 +284,35 @@ class McpToolService:
             model_config, audit_log=reports_dir / "ollama-audit.jsonl"
         )
 
-    def _read_allowed_text(self, raw_path: str, contract: Any) -> str:
+    @staticmethod
+    def _require_repo_root(contract: Any) -> Path:
+        """Resolve the contract's target repo, refusing ambiguous relative paths.
+
+        The MCP server runs at *user scope* with no meaningful working directory,
+        so a relative ``repository.path`` (e.g. the contract template's default
+        ``"."``) would resolve against whatever CWD the server happened to launch
+        in — silently scanning and recording state for the wrong repository. Fail
+        closed and demand an absolute path instead.
+        """
+        raw = contract.repository.path
+        if not Path(raw).is_absolute():
+            raise ValueError(
+                "repository.path must be an absolute path for MCP delegation; the "
+                "MCP server has no meaningful working directory, so a relative path "
+                f"would be resolved against the wrong repository. Got: {raw!r}"
+            )
+        return Path(raw).resolve()
+
+    def _read_allowed_text(self, raw_path: str, repo_root: Path) -> str:
         path = Path(raw_path).resolve()
-        repo_root = Path(contract.repository.path).resolve()
-        reports_root = self._reports_for(Path(contract.repository.path)).resolve()
+        reports_root = self._reports_for(repo_root).resolve()
         if not (
             self._is_relative_to(path, repo_root) or self._is_relative_to(path, reports_root)
         ):
             raise ValueError(f"path is outside allowed MCP input roots: {raw_path}")
         return path.read_text(encoding="utf-8")
 
-    def _implementation_worktree(self, contract: Any, raw_worktree_path: str | None) -> Path:
-        repo_root = Path(contract.repository.path).resolve()
+    def _implementation_worktree(self, repo_root: Path, raw_worktree_path: str | None) -> Path:
         if raw_worktree_path is None:
             raise ValueError(
                 "worktree_path is required: local implementation must run in an "
