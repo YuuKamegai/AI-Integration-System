@@ -124,6 +124,10 @@ def init_git_repo(path: Path) -> None:
     run_git(path, "config", "user.email", "test@example.com")
     run_git(path, "config", "user.name", "Test User")
     (path / "app.py").write_text("print('x')\n", encoding="utf-8")
+    # A committed passing test so the contract's `pytest -q` command validator
+    # genuinely passes on the happy path (exit 0), rather than exit-5 "no tests
+    # ran" which the validation pipeline now correctly treats as a failure.
+    (path / "test_smoke.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
     run_git(path, "add", ".")
     run_git(path, "commit", "-m", "init")
 
@@ -446,6 +450,26 @@ def test_delegate_local_readonly_rejects_external_log_path(tmp_path: Path) -> No
         assert "outside allowed MCP input roots" in str(exc)
     else:  # pragma: no cover
         raise AssertionError("expected external log path to be rejected")
+
+
+def test_delegate_local_readonly_rejects_repo_env_file(tmp_path: Path) -> None:
+    # A .env inside the repo must never be read into the local agent's prompt,
+    # even though it lives within the otherwise-allowed repo root.
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "app.py").write_text("print('x')\n", encoding="utf-8")
+    (repo / ".env").write_text("SECRET_KEY=super-secret\n", encoding="utf-8")
+    contract_path = tmp_path / "contract.yaml"
+    write_contract(contract_path, repo)
+
+    try:
+        make_service(tmp_path).delegate_local_readonly(
+            str(contract_path), log_path=str(repo / ".env")
+        )
+    except ValueError as exc:
+        assert "secret" in str(exc).lower() or "forbidden" in str(exc).lower()
+    else:  # pragma: no cover
+        raise AssertionError("expected .env log path to be rejected")
 
 
 def test_supervisor_prompt_loads(tmp_path: Path) -> None:

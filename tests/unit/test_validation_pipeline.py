@@ -232,6 +232,45 @@ def test_command_validator_failure_is_recorded(tmp_path: Path) -> None:
     assert by_name["unit_tests"].artifact_path is not None
 
 
+def test_nonrequired_command_validator_failure_fails_report(tmp_path: Path) -> None:
+    """A contract command that runs and fails must fail the report even when its
+    mapped validator name is not in the required set (no fail-open)."""
+    worktree = tmp_path / "worktree"
+    reports = tmp_path / "reports"
+    (worktree / "src").mkdir(parents=True)
+    (worktree / "src" / "app.py").write_text("print('ok')\n", encoding="utf-8")
+    contract = make_contract()
+    runner = CommandRunner(
+        worktree_root=worktree,
+        output_dir=reports / "commands",
+        allowed_commands={"python"},
+        timeout_seconds=5,
+    )
+    pipeline = ValidationPipeline(
+        contract=contract,
+        worktree_root=worktree,
+        reports_dir=reports,
+        runner=runner,
+        required_validators=[
+            "worktree_boundary",
+            "changed_files_policy",
+            "diff_size_policy",
+            "forbidden_pattern",
+        ],
+        # 'security_scan' is NOT required, but a failure must still fail the run.
+        command_validators={"security_scan": [sys.executable, "-c", "raise SystemExit(3)"]},
+    )
+
+    report = pipeline.run(
+        changed_files=["src/app.py"],
+        diff_text="diff --git a/src/app.py b/src/app.py\n+print('ok')\n",
+    )
+
+    assert report.ok is False
+    by_name = {r.validator: r for r in report.results}
+    assert by_name["security_scan"].status is ValidationStatus.FAILED
+
+
 def test_retryable_classification(tmp_path: Path) -> None:
     worktree = tmp_path / "worktree"
     reports = tmp_path / "reports"

@@ -162,7 +162,16 @@ class ValidationPipeline:
             results_by_name[name] = result
             results.append(result)
 
-        ok = all(results_by_name[name].ok for name in self._required)
+        # Success requires every *required* validator to pass AND no validator
+        # that actually ran to have failed/errored. Without the second clause a
+        # command validator whose mapped name is not in the required set (e.g.
+        # 'security_scan', 'integration_tests', or an unmapped 'command_N') could
+        # fail while the report still reported success — a fail-open hole.
+        ran_failure = any(
+            result.status in (ValidationStatus.FAILED, ValidationStatus.ERROR)
+            for result in results
+        )
+        ok = all(results_by_name[name].ok for name in self._required) and not ran_failure
         retryable = any(
             (not result.ok)
             and (

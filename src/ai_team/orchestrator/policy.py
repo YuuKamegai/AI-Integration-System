@@ -27,6 +27,11 @@ _SHELL_METACHARACTERS = ("|", "&", ";", ">", "<", "`", "$(", "${", "\n", "&&", "
 # files stay allowed; only inline source is rejected.
 _INTERPRETERS = frozenset({"python", "python3", "node", "deno", "ruby", "perl"})
 _INLINE_EXEC_FLAGS = frozenset({"-c", "-e", "--eval", "--exec"})
+# Wrapper runners that themselves run another executable (e.g. ``uv run python``,
+# ``npx tsx``). An allowlisted wrapper must not become a way to smuggle an
+# interpreter's inline-exec flag past the guard, so the wrapped command is
+# re-inspected for a nested interpreter invocation.
+_RUNNER_WRAPPERS = frozenset({"uv", "uvx", "npx", "npm", "pnpm", "poetry", "pipx"})
 
 
 class RiskAssessment(BaseModel):
@@ -101,10 +106,22 @@ class PolicyEngine:
             return f"inline code execution flag not allowed for {executable!r}: {inline!r} (in {raw!r})"
         return None
 
+    @classmethod
+    def _interpreter_inline_flag(cls, executable: str, args: list[str]) -> str | None:
+        stem = Path(executable).stem
+        if executable in _INTERPRETERS or stem in _INTERPRETERS:
+            return cls._find_inline_flag(args)
+        # A wrapper runner (uv/npx/...) may invoke an interpreter with an inline
+        # flag: scan the wrapped tokens for a nested interpreter and inspect the
+        # flags that follow it. ``--`` and wrapper subcommands are just skipped.
+        if executable in _RUNNER_WRAPPERS or stem in _RUNNER_WRAPPERS:
+            for index, token in enumerate(args):
+                if token in _INTERPRETERS or Path(token).stem in _INTERPRETERS:
+                    return cls._find_inline_flag(args[index + 1 :])
+        return None
+
     @staticmethod
-    def _interpreter_inline_flag(executable: str, args: list[str]) -> str | None:
-        if executable not in _INTERPRETERS and Path(executable).stem not in _INTERPRETERS:
-            return None
+    def _find_inline_flag(args: list[str]) -> str | None:
         for arg in args:
             if arg in _INLINE_EXEC_FLAGS:
                 return arg

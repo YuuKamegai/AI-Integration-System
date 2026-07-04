@@ -86,6 +86,23 @@ def test_filters_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     assert "AI_TEAM_TEST_SECRET" not in result.env_keys
 
 
+def test_decodes_child_output_as_utf8_not_os_locale(tmp_path: Path) -> None:
+    # Child writes raw UTF-8 bytes for non-ASCII text. The runner must decode as
+    # UTF-8, not the OS locale (cp932 on JP Windows), which would mangle or crash.
+    runner = make_runner(tmp_path, max_output_chars=200)
+
+    result = runner.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.stdout.buffer.write('日本語 ☕\\n'.encode('utf-8'))",
+        ]
+    )
+
+    assert "日本語 ☕" in result.stdout_summary
+    assert result.stdout_path.read_text(encoding="utf-8").strip() == "日本語 ☕"
+
+
 def test_timeout_stops_process(tmp_path: Path) -> None:
     runner = make_runner(tmp_path, timeout_seconds=0.2)
 

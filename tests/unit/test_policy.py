@@ -84,6 +84,32 @@ def test_python_module_flag_still_allowed() -> None:
     assert violations == []
 
 
+def test_uv_run_python_inline_flag_rejected() -> None:
+    # `uv run python -c <code>` smuggles inline execution past the allowlist:
+    # `uv` is allowlisted, so the guard must inspect the wrapped interpreter.
+    violations = engine(
+        execution={"allowed_commands": ["git", "pytest", "ruff", "python", "uv"]}
+    ).check_commands(make_contract(["uv run python -c print(1)"]))
+    assert len(violations) == 1
+    assert "inline code execution" in violations[0]
+
+
+def test_uv_run_double_dash_python_inline_flag_rejected() -> None:
+    violations = engine(
+        execution={"allowed_commands": ["git", "pytest", "ruff", "python", "uv"]}
+    ).check_commands(make_contract(["uv run -- python -c print(1)"]))
+    assert len(violations) == 1
+    assert "inline code execution" in violations[0]
+
+
+def test_uv_run_pytest_still_allowed() -> None:
+    # Legitimate wrapper use (no interpreter inline flag) must not be flagged.
+    violations = engine(
+        execution={"allowed_commands": ["git", "pytest", "ruff", "python", "uv"]}
+    ).check_commands(make_contract(["uv run pytest -q"]))
+    assert violations == []
+
+
 def test_node_eval_flag_rejected() -> None:
     violations = engine(
         execution={"allowed_commands": ["git", "pytest", "ruff", "python", "node"]}

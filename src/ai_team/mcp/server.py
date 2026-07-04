@@ -8,6 +8,7 @@ before any local changes are attempted.
 
 from __future__ import annotations
 
+import fnmatch
 import shlex
 import subprocess
 from collections.abc import Callable
@@ -283,6 +284,18 @@ class McpToolService:
             self._is_relative_to(path, repo_root) or self._is_relative_to(path, reports_root)
         ):
             raise ValueError(f"path is outside allowed MCP input roots: {raw_path}")
+        # Being inside the repo root is not enough: never read a secrets file or a
+        # contract-forbidden file into the local agent's prompt (CLAUDE.md — secrets
+        # never enter LLM context). file_lister/implementer already enforce this on
+        # their own file walks; this input path is the other way secrets could leak.
+        name = path.name
+        if name == ".env" or name.startswith(".env."):
+            raise ValueError(f"refusing to read secret file into agent context: {raw_path}")
+        if self._is_relative_to(path, repo_root):
+            rel = path.relative_to(repo_root).as_posix()
+            forbidden = getattr(contract, "forbidden_files", []) or []
+            if any(fnmatch.fnmatch(rel, pat.replace("\\", "/")) for pat in forbidden):
+                raise ValueError(f"path is a contract-forbidden file: {raw_path}")
         return path.read_text(encoding="utf-8")
 
     def _implementation_worktree(self, contract: Any, raw_worktree_path: str | None) -> Path:

@@ -230,6 +230,11 @@ class CommandRunner:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
+                # Decode child output as UTF-8 regardless of the OS locale.
+                # The default (locale, e.g. cp932 on JP Windows) raises
+                # UnicodeDecodeError on UTF-8 tool output, crashing the run.
+                encoding="utf-8",
+                errors="replace",
                 shell=False,
                 **kwargs,
             )
