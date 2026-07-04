@@ -431,6 +431,57 @@ def test_local_implementation_maps_contract_commands_to_required_validators(tmp_
     }
 
 
+def test_delegate_local_readonly_rejects_relative_repository_path(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    # A relative repository.path (e.g. the template default ".") must never be
+    # resolved against the MCP server's arbitrary process CWD — that silently
+    # scans/records the wrong repository. Fail closed instead.
+    target_repo = tmp_path / "target_repo"
+    target_repo.mkdir()
+    (target_repo / "app.py").write_text("print('x')\n", encoding="utf-8")
+    contract_path = tmp_path / "contract.yaml"
+    write_contract(contract_path, Path("."))  # relative path in the contract
+
+    unrelated_cwd = tmp_path / "mcp_server_cwd"
+    unrelated_cwd.mkdir()
+    monkeypatch.chdir(unrelated_cwd)
+
+    try:
+        make_service(tmp_path).delegate_local_readonly(str(contract_path))
+    except ValueError as exc:
+        assert "absolute" in str(exc).lower()
+        assert "repository" in str(exc).lower()
+    else:  # pragma: no cover
+        raise AssertionError("expected a relative repository.path to be rejected")
+
+    # Nothing must be written under the unrelated CWD.
+    assert not (unrelated_cwd / ".ai-team").exists()
+
+
+def test_delegate_local_implementation_rejects_relative_repository_path(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    config_dir = tmp_path / "config"
+    write_minimal_config(config_dir)
+    contract_path = tmp_path / "contract.yaml"
+    write_contract(contract_path, Path("."))  # relative path in the contract
+
+    unrelated_cwd = tmp_path / "mcp_server_cwd"
+    unrelated_cwd.mkdir()
+    monkeypatch.chdir(unrelated_cwd)
+
+    result = make_service_with_config(tmp_path, config_dir).delegate_local_implementation(
+        str(contract_path),
+        worktree_path=str(tmp_path / "linked"),
+    )
+
+    assert result["ok"] is False
+    assert result["status"] == "rejected"
+    assert any("absolute" in reason.lower() for reason in result["reasons"])
+    assert not (unrelated_cwd / ".ai-team").exists()
+
+
 def test_delegate_local_readonly_rejects_external_log_path(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
