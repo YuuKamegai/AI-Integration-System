@@ -15,6 +15,7 @@ Start Ollama before using the local agent tools. Then verify:
 
 ```powershell
 uv run ai-team doctor
+uv run ai-team mcp doctor   # verify every MCP launcher's args match this CLI
 ```
 
 ## Launch command
@@ -27,12 +28,32 @@ server connect reliably in every session, including globally.
 ```
 C:\Users\yuu18\ai-agent-integration\.venv\Scripts\ai-team.exe mcp serve \
   --config-dir  C:\Users\yuu18\ai-agent-integration\config \
-  --roles-dir   C:\Users\yuu18\ai-agent-integration\config\roles \
-  --reports-dir C:\Users\yuu18\ai-agent-integration\.ai-team\reports \
-  --db          C:\Users\yuu18\ai-agent-integration\.ai-team\ai_team.db
+  --roles-dir   C:\Users\yuu18\ai-agent-integration\config\roles
 ```
 
-Keep the project-scoped and global config blocks in sync with this command.
+`mcp serve` takes **only** `--config-dir` and `--roles-dir`. It no longer accepts
+`--db` / `--reports-dir` (state is derived per repo — see "Per-repo state"). A
+leftover removed option in any launcher crashes the server at startup and the MCP
+connection dies silently.
+
+### Registration points that must stay in sync
+
+Four launchers invoke this command; changing `mcp serve`'s options means updating
+**all four**:
+
+| File | Client / scope |
+| --- | --- |
+| `.mcp.json` | Claude, project |
+| `~/.claude.json` | Claude, user |
+| `.codex/config.toml` | Codex, project |
+| `~/.codex/config.toml` | Codex, user (what Codex actually runs) |
+
+Guard against drift with the self-diagnostic — it checks every launcher's args
+against the live CLI and fails on any unknown/removed option:
+
+```powershell
+uv run ai-team mcp doctor
+```
 
 ## Codex CLI / Codex Desktop
 

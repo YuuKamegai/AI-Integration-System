@@ -11,6 +11,11 @@ from .domain.contract_history import ContractHistory
 from .domain.contract_loader import load_contract, write_template
 from .git.worktree import WorktreeError, WorktreeManager
 from .health import run_doctor
+from .mcp.registration import (
+    check_registration_file,
+    default_registration_paths,
+    serve_option_flags,
+)
 from .mcp.server import McpToolService
 from .mcp.stdio import McpStdioServer
 from .orchestrator.policy import PolicyEngine
@@ -187,6 +192,48 @@ def mcp_serve(
         )
 
     McpStdioServer(build_service).serve()
+
+
+@mcp_app.command("doctor")
+def mcp_doctor(
+    paths: list[Path] = typer.Argument(
+        None, help="Registration files to check (default: the four known launchers)"
+    ),
+) -> None:
+    """Check that every MCP launcher's ``mcp serve`` args match this CLI.
+
+    Guards against the drift that silently killed the Codex connection: a removed
+    option (e.g. ``--db``) left in a registration crashes the server at startup.
+    """
+    valid_flags = serve_option_flags(app)
+    targets = list(paths) if paths else default_registration_paths(
+        repo_root=Path.cwd(), home=Path.home()
+    )
+
+    any_fail = False
+    checked = 0
+    for path in targets:
+        if not path.exists():
+            continue
+        checked += 1
+        result = check_registration_file(path, valid_flags)
+        if result.error is not None:
+            any_fail = True
+            typer.echo(f"[FAIL] {path}: {result.error}")
+        elif not result.found:
+            typer.echo(f"[SKIP] {path}: no ai-team-local server block")
+        elif result.ok:
+            typer.echo(f"[OK  ] {path}")
+        else:
+            any_fail = True
+            unknown = ", ".join(result.unknown_options)
+            typer.echo(f"[FAIL] {path}: unknown 'mcp serve' options: {unknown}")
+
+    if checked == 0:
+        typer.echo("[SKIP] no registration files found to check")
+    if any_fail:
+        typer.echo("Fix: remove the flagged options so they match `ai-team mcp serve --help`.")
+        raise typer.Exit(code=1)
 
 
 @worktree_app.command("create")
