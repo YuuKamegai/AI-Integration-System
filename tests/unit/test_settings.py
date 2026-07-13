@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from ai_team.settings import Settings, load_config
+from ai_team.settings import Settings, load_config, load_runtime_settings
 
 
 def test_settings_defaults_when_env_absent() -> None:
@@ -31,3 +31,40 @@ def test_load_config_reads_yaml_files() -> None:
     assert "routing" in cfg.models
     assert cfg.policies["execution"]["max_attempts"] == 2
     assert "git" in cfg.validators["command_allowlist"]
+
+
+def test_runtime_settings_load_env_relative_to_config_dir(
+    monkeypatch, tmp_path: Path
+) -> None:
+    repo = tmp_path / "runtime-repo"
+    config_dir = repo / "config"
+    config_dir.mkdir(parents=True)
+    (repo / ".env").write_text(
+        "OLLAMA_BASE_URL=http://research-server.example:11434/v1\n",
+        encoding="utf-8",
+    )
+    foreign_cwd = tmp_path / "foreign-cwd"
+    foreign_cwd.mkdir()
+    monkeypatch.chdir(foreign_cwd)
+    monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
+
+    settings = load_runtime_settings(config_dir)
+
+    assert settings.ollama_base_url == "http://research-server.example:11434/v1"
+
+
+def test_runtime_environment_overrides_repository_env_file(
+    monkeypatch, tmp_path: Path
+) -> None:
+    repo = tmp_path / "runtime-repo"
+    config_dir = repo / "config"
+    config_dir.mkdir(parents=True)
+    (repo / ".env").write_text(
+        "OLLAMA_BASE_URL=http://env-file.example:11434/v1\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://process-env.example:11434/v1")
+
+    settings = load_runtime_settings(config_dir)
+
+    assert settings.ollama_base_url == "http://process-env.example:11434/v1"

@@ -27,6 +27,7 @@ from ..agents.gateway import (
 )
 from ..agents.read_only import build_agent
 from ..agents.settings import AgentSettings
+from ..domain import ValidationResult, ValidationStatus
 from ..domain.contract_loader import load_contract
 from ..domain.enums import Role
 from ..execution.command_runner import CommandRunner
@@ -34,7 +35,7 @@ from ..implementation import LocalImplementer
 from ..orchestrator.policy import PolicyEngine
 from ..persistence.models import TaskStatus
 from ..persistence.repository import PersistentOrchestratorStore
-from ..settings import Settings, load_config
+from ..settings import load_config, load_runtime_settings
 from ..validation.pipeline import ValidationPipeline
 
 
@@ -195,6 +196,24 @@ class McpToolService:
                 duration_ms=outcome.response_time_ms,
                 summary=f"{contract.role.value} completed",
             )
+        postconditions_ok = outcome.trustworthy and not outcome.hallucinated_files
+        self._store.record_validation_result(
+            contract.task_id,
+            ValidationResult(
+                validator="read_only_postconditions",
+                status=(
+                    ValidationStatus.PASSED
+                    if postconditions_ok
+                    else ValidationStatus.FAILED
+                ),
+                exit_code=0 if postconditions_ok else 1,
+                summary=(
+                    "trusted structured result with verified file references"
+                    if postconditions_ok
+                    else "untrusted result or hallucinated file references"
+                ),
+            ),
+        )
         self._store.transition_task(contract.task_id, TaskStatus.COMPLETED)
         telemetry = self._gateway_telemetry(gateway)
         fallback_reason = next(
@@ -218,7 +237,25 @@ class McpToolService:
         task = self._store.get_task(task_id)
         if task is None:
             return {"ok": False, "reason": f"unknown task: {task_id}"}
-        return {"ok": True, "task": task.model_dump(mode="json")}
+        attempts = self._store.attempts(task_id)
+        successful_attempts = [
+            row for row in attempts if row.failure_type is None and row.model is not None
+        ]
+        task_payload = task.model_dump(mode="json")
+        task_payload.update(
+            {
+                "selected_model": task.assigned_model,
+                "actual_model": (
+                    successful_attempts[-1].model if successful_attempts else None
+                ),
+                "fallback_reason": next(
+                    (row.failure_type for row in attempts if row.failure_type is not None),
+                    None,
+                ),
+                "attempt_count": len(attempts),
+            }
+        )
+        return {"ok": True, "task": task_payload}
 
     def get_validation_report(self, task_id: str) -> dict[str, Any]:
         """Return persisted validation results; never converts missing/failing tests into success."""
@@ -227,10 +264,14 @@ class McpToolService:
             return {"ok": False, "reason": f"unknown task: {task_id}"}
         rows = self._store.validation_runs(task_id)
         validation_ok = bool(rows) and all(row.status == "passed" for row in rows)
+        validation_state = (
+            "not_run" if not rows else "passed" if validation_ok else "failed"
+        )
         return {
             "ok": True,
             "task_id": task_id,
             "validation_ok": validation_ok,
+            "validation_state": validation_state,
             "results": [row.model_dump(mode="json") for row in rows],
         }
 
@@ -297,7 +338,7 @@ class McpToolService:
 
     def _build_gateway(self) -> StructuredGateway:
         config = load_config(self._config_dir)
-        runtime_settings = Settings()
+        runtime_settings = load_runtime_settings(self._config_dir)
         route = model_route_keys(config.models, "local_default")
         gateways = [
             OllamaGateway(

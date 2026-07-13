@@ -54,3 +54,14 @@ def load_config(config_dir: Path) -> AppConfig:
         policies=_read_yaml(config_dir / "policies.yaml"),
         validators=_read_yaml(config_dir / "validators.yaml"),
     )
+
+
+def load_runtime_settings(config_dir: Path) -> Settings:
+    """Load MCP runtime settings from the repository that owns ``config_dir``.
+
+    MCP clients may launch the server from an unrelated current working directory.
+    Resolving the env file from the config path keeps the selected Ollama endpoint
+    stable while preserving normal process-environment precedence.
+    """
+    env_file = config_dir.resolve().parent / ".env"
+    return Settings(_env_file=env_file)  # type: ignore[call-arg]

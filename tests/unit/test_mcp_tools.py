@@ -207,6 +207,38 @@ def test_delegate_local_readonly_persists_completed_task_and_attempt(tmp_path: P
     assert len(attempts) == 1
     assert attempts[0].model == "fake"
     assert attempts[0].result is not None
+    validations = store.validation_runs("TASK-1000")
+    assert len(validations) == 1
+    assert validations[0].validator == "read_only_postconditions"
+    assert validations[0].status == "passed"
+    report = service.get_validation_report("TASK-1000")
+    assert report["validation_ok"] is True
+    assert report["validation_state"] == "passed"
+
+
+def test_delegate_local_readonly_persists_failed_postconditions(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    contract_path = tmp_path / "contract.yaml"
+    write_contract(contract_path, repo)
+    store = PersistentOrchestratorStore(tmp_path / "state.db")
+    store.init_db()
+    service = McpToolService(
+        config_dir=Path("config"),
+        roles_dir=Path("config/roles"),
+        reports_dir=tmp_path / "reports",
+        store=store,
+        gateway_factory=lambda: HallucinatingGateway(),
+    )
+
+    result = service.delegate_local_readonly(str(contract_path))
+
+    assert result["ok"] is True
+    assert result["trustworthy"] is False
+    report = service.get_validation_report("TASK-1000")
+    assert report["validation_ok"] is False
+    assert report["validation_state"] == "failed"
+    assert report["results"][0]["validator"] == "read_only_postconditions"
 
 
 class FailingGateway:
@@ -227,6 +259,29 @@ class StructuredFailureGateway:
             usage=TokenUsage(prompt_tokens=10, completion_tokens=20, total_tokens=30),
             duration_ms=25.0,
             attempts=1,
+        )
+
+
+class HallucinatingGateway(FakeGateway):
+    def complete_structured(
+        self, *, system_prompt: str, user_prompt: str, schema_model: type[Any]
+    ) -> GatewayResponse[Any]:
+        response = super().complete_structured(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            schema_model=schema_model,
+        )
+        return GatewayResponse(
+            parsed=RepoScoutResult(
+                summary="repo uncertain",
+                candidate_files=["missing.py"],
+                confidence=0.4,
+            ),
+            raw_output=response.raw_output,
+            usage=response.usage,
+            response_time_ms=response.response_time_ms,
+            model=response.model,
+            attempts=response.attempts,
         )
 
 
@@ -302,7 +357,12 @@ def test_delegate_local_readonly_persists_primary_failure_and_fallback_success(
         "total_tokens": 30,
     }
     assert attempts[1].result is not None
-    assert service.get_task_status("TASK-1000")["task"]["assigned_model"] == "qwen3.6:35b"
+    status = service.get_task_status("TASK-1000")["task"]
+    assert status["assigned_model"] == "qwen3.6:35b"
+    assert status["selected_model"] == "qwen3.6:35b"
+    assert status["actual_model"] == "fake"
+    assert status["fallback_reason"] == "invalid_json"
+    assert status["attempt_count"] == 2
 
 
 def test_delegate_local_readonly_rejects_duplicate_task_id(tmp_path: Path) -> None:
@@ -333,6 +393,24 @@ def test_get_task_status_from_store(tmp_path: Path) -> None:
     assert status["ok"] is True
     assert status["task"]["task_id"] == "TASK-1000"
     assert status["task"]["status"] == "queued"
+    assert status["task"]["selected_model"] == "local"
+    assert status["task"]["actual_model"] is None
+    assert status["task"]["fallback_reason"] is None
+    assert status["task"]["attempt_count"] == 0
+
+
+def test_get_validation_report_distinguishes_not_run(tmp_path: Path) -> None:
+    store = PersistentOrchestratorStore(tmp_path / "state.db")
+    store.init_db()
+    contract_path = tmp_path / "contract.yaml"
+    contract = write_contract(contract_path, tmp_path)
+    store.create_task(contract)
+
+    report = make_service(tmp_path, store).get_validation_report("TASK-1000")
+
+    assert report["validation_ok"] is False
+    assert report["validation_state"] == "not_run"
+    assert report["results"] == []
 
 
 def test_get_validation_report_never_claims_missing_tests_passed(tmp_path: Path) -> None:
@@ -355,6 +433,7 @@ def test_get_validation_report_never_claims_missing_tests_passed(tmp_path: Path)
 
     assert report["ok"] is True
     assert report["validation_ok"] is False
+    assert report["validation_state"] == "failed"
     assert report["results"][0]["status"] == "failed"
 
 

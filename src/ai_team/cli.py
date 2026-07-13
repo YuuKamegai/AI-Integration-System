@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
+import structlog
 import typer
 from pydantic import ValidationError
 
@@ -166,6 +168,11 @@ def stop(
         typer.echo(f"orphan-worktree: {task_id}")
 
 
+def _configure_mcp_stdio_logging() -> None:
+    """Keep diagnostics off stdout, which is reserved for MCP JSON-RPC."""
+    structlog.configure(logger_factory=structlog.PrintLoggerFactory(file=sys.stderr))
+
+
 @mcp_app.command("serve")
 def mcp_serve(
     config_dir: Path = typer.Option(Path("config"), "--config-dir", help="Config directory"),
@@ -176,6 +183,8 @@ def mcp_serve(
     db: Path = typer.Option(Path(".ai-team/ai_team.db"), "--db", help="Orchestrator SQLite DB"),
 ) -> None:
     """Run the ai-team MCP server over stdio for Codex/Claude."""
+
+    _configure_mcp_stdio_logging()
 
     def build_service() -> McpToolService:
         store = PersistentOrchestratorStore(db)

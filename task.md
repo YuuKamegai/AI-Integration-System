@@ -284,3 +284,21 @@ verified by machine checks, not self-report).
 - **Result:** Concrete endpoint is present only in ignored `.env`; pending tracked
   content has no numeric host. Focused tests: 34 passed. Full validation: 220 tests,
   Ruff, strict mypy, ignore checks, numeric-host scan, and diff check passed.
+
+### MCP Runtime + Read-only Validation Hardening - Status: DONE
+
+- [x] Reproduce Use-LLLM CWD selecting loopback Ollama despite absolute config paths.
+- [x] Confirm five read-only tasks completed with zero validation rows, not failed rows.
+- [x] Write a backward-compatible implementation plan.
+- [x] Validate a bounded local read-only design-review Task Contract.
+- [x] Anchor MCP runtime settings to the repository config directory.
+- [x] Persist read-only postconditions and add explicit validation state.
+- [x] Expose actual model and fallback metadata in task status.
+- [x] Route MCP runtime diagnostics to stderr and preserve JSON-RPC stdout purity.
+- [x] Run deterministic checks and foreign-CWD/live-MCP verification.
+- **Plan:** `docs/superpowers/plans/2026-07-13-mcp-runtime-validation-hardening.md`
+- **Result:** Use-LLLM CWD now resolves the repository-owned non-loopback runtime
+  endpoint. Fresh stdio task `MCP-RUNTIME-E2E-002` completed directly with
+  `qwen3.6:35b`, no fallback, one attempt, and a passing
+  `read_only_postconditions` row. Full validation: 225 tests, Ruff, strict mypy,
+  foreign-CWD reproduction, JSON-RPC stdout check, secret scan, and diff check passed.
