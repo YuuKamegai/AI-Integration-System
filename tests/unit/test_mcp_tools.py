@@ -9,7 +9,8 @@ from typing import Any
 import yaml
 from pydantic import BaseModel
 
-from ai_team.agents.gateway import GatewayResponse, TokenUsage
+from ai_team.agents.gateway import FallbackGateway, GatewayResponse, TokenUsage
+from ai_team.agents.gateway import GatewayError, FailureType
 from ai_team.agents.schemas import RepoScoutResult
 from ai_team.domain import TaskContract, ValidationResult, ValidationStatus
 from ai_team.implementation import ImplementerPatch
@@ -18,6 +19,10 @@ from ai_team.persistence.repository import PersistentOrchestratorStore
 
 
 class FakeGateway:
+    @property
+    def model(self) -> str:
+        return "fake"
+
     def complete_structured(
         self, *, system_prompt: str, user_prompt: str, schema_model: type[Any]
     ) -> GatewayResponse[Any]:
@@ -182,6 +187,138 @@ def test_delegate_local_readonly_runs_agent(tmp_path: Path) -> None:
     assert result["role"] == "repository-scout"
     assert result["trustworthy"] is True
     assert result["result"]["candidate_files"] == ["app.py"]
+
+
+def test_delegate_local_readonly_persists_completed_task_and_attempt(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "app.py").write_text("print('x')\n", encoding="utf-8")
+    contract_path = tmp_path / "contract.yaml"
+    write_contract(contract_path, repo)
+    store = PersistentOrchestratorStore(tmp_path / "state.db")
+    store.init_db()
+    service = make_service(tmp_path, store)
+
+    result = service.delegate_local_readonly(str(contract_path))
+
+    assert result["ok"] is True
+    assert service.get_task_status("TASK-1000")["task"]["status"] == "completed"
+    attempts = store.attempts("TASK-1000")
+    assert len(attempts) == 1
+    assert attempts[0].model == "fake"
+    assert attempts[0].result is not None
+
+
+class FailingGateway:
+    def complete_structured(self, **_: object) -> GatewayResponse[Any]:
+        raise GatewayError(FailureType.TIMEOUT, "worker timed out")
+
+
+class StructuredFailureGateway:
+    @property
+    def model(self) -> str:
+        return "qwen3.6:35b"
+
+    def complete_structured(self, **_: object) -> GatewayResponse[Any]:
+        raise GatewayError(
+            FailureType.INVALID_JSON,
+            "primary returned markdown",
+            model=self.model,
+            usage=TokenUsage(prompt_tokens=10, completion_tokens=20, total_tokens=30),
+            duration_ms=25.0,
+            attempts=1,
+        )
+
+
+def test_delegate_local_readonly_persists_failed_task(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "app.py").write_text("print('x')\n", encoding="utf-8")
+    contract_path = tmp_path / "contract.yaml"
+    write_contract(contract_path, repo)
+    store = PersistentOrchestratorStore(tmp_path / "state.db")
+    store.init_db()
+    service = McpToolService(
+        config_dir=Path("config"),
+        roles_dir=Path("config/roles"),
+        reports_dir=tmp_path / "reports",
+        store=store,
+        gateway_factory=lambda: FailingGateway(),
+    )
+
+    result = service.delegate_local_readonly(str(contract_path))
+
+    assert result["ok"] is False
+    assert result["failure_type"] == "timeout"
+    assert service.get_task_status("TASK-1000")["task"]["status"] == "failed"
+    assert store.attempts("TASK-1000")[0].failure_type == "timeout"
+
+
+def test_build_gateway_uses_environment_base_url(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://research-server.example:11434/v1")
+    store = PersistentOrchestratorStore(tmp_path / "state.db")
+    store.init_db()
+    service = McpToolService(
+        config_dir=Path("config"),
+        roles_dir=Path("config/roles"),
+        reports_dir=tmp_path / "reports",
+        store=store,
+    )
+
+    gateway = service._build_gateway()
+
+    assert gateway._gateways[0]._config.base_url == "http://research-server.example:11434/v1"
+
+def test_delegate_local_readonly_persists_primary_failure_and_fallback_success(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "app.py").write_text("print('x')\n", encoding="utf-8")
+    contract_path = tmp_path / "contract.yaml"
+    write_contract(contract_path, repo)
+    store = PersistentOrchestratorStore(tmp_path / "state.db")
+    store.init_db()
+    service = McpToolService(
+        config_dir=Path("config"),
+        roles_dir=Path("config/roles"),
+        reports_dir=tmp_path / "reports",
+        store=store,
+        gateway_factory=lambda: FallbackGateway([StructuredFailureGateway(), FakeGateway()]),
+    )
+
+    result = service.delegate_local_readonly(str(contract_path))
+
+    assert result["ok"] is True
+    assert result["selected_model"] == "qwen3.6:35b"
+    assert result["model"] == "fake"
+    assert result["fallback_reason"] == "invalid_json"
+    attempts = store.attempts("TASK-1000")
+    assert [row.model for row in attempts] == ["qwen3.6:35b", "fake"]
+    assert attempts[0].failure_type == "invalid_json"
+    assert attempts[0].token_usage == {
+        "prompt_tokens": 10,
+        "completion_tokens": 20,
+        "total_tokens": 30,
+    }
+    assert attempts[1].result is not None
+    assert service.get_task_status("TASK-1000")["task"]["assigned_model"] == "qwen3.6:35b"
+
+
+def test_delegate_local_readonly_rejects_duplicate_task_id(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "app.py").write_text("print('x')\n", encoding="utf-8")
+    contract_path = tmp_path / "contract.yaml"
+    write_contract(contract_path, repo)
+    service = make_service(tmp_path)
+
+    assert service.delegate_local_readonly(str(contract_path))["ok"] is True
+    duplicate = service.delegate_local_readonly(str(contract_path))
+
+    assert duplicate["ok"] is False
+    assert duplicate["status"] == "rejected"
+    assert "already exists" in duplicate["reason"]
 
 
 def test_get_task_status_from_store(tmp_path: Path) -> None:

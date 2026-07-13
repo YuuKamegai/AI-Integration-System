@@ -1,12 +1,10 @@
 {
   "mcpServers": {
     "ai-team-local": {
-      "command": "uv",
+      "command": "C:\\Users\\yuu18\\AI-Integration-System\\.venv\\Scripts\\python.exe",
       "args": [
-        "--directory",
-        "C:\\Users\\yuu18\\ai-agent-integration",
-        "run",
-        "ai-team",
+        "-m",
+        "ai_team.cli",
         "mcp",
         "serve",
         "--config-dir",
@@ -17,7 +15,8 @@
         ".ai-team/reports",
         "--db",
         ".ai-team/ai_team.db"
-      ]
+      ],
+      "cwd": "C:\\Users\\yuu18\\AI-Integration-System"
     }
   }
 }

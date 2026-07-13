@@ -18,7 +18,7 @@
 - All new Pydantic models use `model_config = ConfigDict(extra="forbid")`; `confidence` fields are `Field(ge=0.0, le=1.0)`.
 - Imports use `from __future__ import annotations` (match existing files).
 - **Git:** the repo may not be initialised yet. Before the first commit run: `git rev-parse --git-dir 2>/dev/null || git init` and, if on no feature branch, `git checkout -b ai/slice-3-read-only-agents`. Never commit to `main` directly. If `git` is unavailable, skip commit steps but still run the full check command (`uv run pytest && uv run ruff check . && uv run mypy`) at each commit point.
-- Run commands from the repo root `C:\Users\yuu18\ai-agent-integration`. Tests are collected from `tests/` with `pythonpath = ["src"]` (configured in `pyproject.toml`).
+- Run commands from the repo root `C:\Users\yuu18\AI-Integration-System`. Tests are collected from `tests/` with `pythonpath = ["src"]` (configured in `pyproject.toml`).
 
 ---
 
@@ -1521,7 +1521,7 @@ Replace the `### Slice 3 — Read-only Agents · Status: not started` block (and
 - **Code:** `agents/{base,schemas,read_only,file_lister,roles,eval,settings}.py`,
   `config/agents.yaml`, `cli.py` (`task run-readonly`). Tests: see `tests/unit/test_*` +
   `tests/integration/test_run_readonly_cli.py`. ruff + mypy --strict clean.
-- **Note:** real-model E2E still needs `ollama pull qwen2.5-coder:7b` (post-Slice-3 checkpoint).
+- **Note:** real-model E2E now uses `qwen3-coder:30b` (post-Slice-3 checkpoint).
 ```
 
 Also update line 10's **Current focus** to: `Slice 4 — Git Worktree Manager. (Slices 0–3 complete.)`

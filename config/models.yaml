@@ -5,9 +5,16 @@
 models:
   local_default:
     provider: ollama
-    model: qwen2.5-coder:7b                # installed via Ollama (4.7 GB)
+    model: qwen3.6:35b                    # primary research-server model (23 GB)
     base_url: http://localhost:11434/v1
-    timeout_seconds: 180
+    timeout_seconds: 300
+    max_context_tokens: 16000
+
+  local_fallback:
+    provider: ollama
+    model: qwen3-coder:30b                # structured-output fallback (18 GB)
+    base_url: http://localhost:11434/v1
+    timeout_seconds: 300
     max_context_tokens: 16000
 
   cloud_planner:
@@ -26,6 +33,10 @@ routing:
   implementer_low_risk: local_default
   implementer_high_risk: cloud_implementer
   architecture: cloud_planner
+
+fallbacks:
+  local_default:
+    - local_fallback
 
 optimization:
   cloud_cost_per_1k_tokens_usd: 0.02

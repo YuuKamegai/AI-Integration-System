@@ -17,7 +17,14 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..agents.base import AgentContext, StructuredGateway
-from ..agents.gateway import ModelConfig, OllamaGateway
+from ..agents.gateway import (
+    FallbackGateway,
+    GatewayAttemptTelemetry,
+    GatewayError,
+    ModelConfig,
+    OllamaGateway,
+    model_route_keys,
+)
 from ..agents.read_only import build_agent
 from ..agents.settings import AgentSettings
 from ..domain.contract_loader import load_contract
@@ -25,8 +32,9 @@ from ..domain.enums import Role
 from ..execution.command_runner import CommandRunner
 from ..implementation import LocalImplementer
 from ..orchestrator.policy import PolicyEngine
+from ..persistence.models import TaskStatus
 from ..persistence.repository import PersistentOrchestratorStore
-from ..settings import load_config
+from ..settings import Settings, load_config
 from ..validation.pipeline import ValidationPipeline
 
 
@@ -126,21 +134,72 @@ class McpToolService:
     ) -> dict[str, Any]:
         """Run one of the read-only local agents for ``contract_path``."""
         contract = load_contract(Path(contract_path))
+        log_text = self._read_allowed_text(log_path, contract) if log_path else None
+        diff_text = self._read_allowed_text(diff_path, contract) if diff_path else None
+        if self._store.get_task(contract.task_id) is not None:
+            return {
+                "ok": False,
+                "status": "rejected",
+                "task_id": contract.task_id,
+                "reason": f"task already exists: {contract.task_id}",
+            }
+        gateway = self._gateway_factory()
+        selected_model = getattr(gateway, "model", None)
+        self._store.create_task(contract, assigned_model=selected_model)
+        self._store.transition_task(contract.task_id, TaskStatus.RUNNING)
         settings = AgentSettings.load(self._config_dir)
-        agent = build_agent(
-            contract.role,
-            self._gateway_factory(),
-            settings,
-            self._roles_dir,
-            self._reports_dir,
+        try:
+            agent = build_agent(
+                contract.role,
+                gateway,
+                settings,
+                self._roles_dir,
+                self._reports_dir,
+            )
+            ctx = AgentContext(
+                repo_root=Path(contract.repository.path)
+                if contract.role is Role.REPOSITORY_SCOUT
+                else None,
+                objective=contract.objective,
+                log_text=log_text,
+                diff_text=diff_text,
+            )
+            outcome = agent.run(ctx)
+        except Exception as exc:
+            failure_type = (
+                exc.failure_type.value if isinstance(exc, GatewayError) else "internal_error"
+            )
+            if not self._record_gateway_attempts(contract.task_id, gateway):
+                self._store.record_attempt(
+                    contract.task_id,
+                    attempt_number=1,
+                    failure_type=failure_type,
+                    summary=str(exc),
+                )
+            self._store.transition_task(contract.task_id, TaskStatus.FAILED)
+            return {
+                "ok": False,
+                "status": "failed",
+                "task_id": contract.task_id,
+                "failure_type": failure_type,
+                "reason": str(exc),
+            }
+        result = outcome.result.model_dump(mode="json")
+        if not self._record_gateway_attempts(contract.task_id, gateway, result=result):
+            self._store.record_attempt(
+                contract.task_id,
+                attempt_number=1,
+                model=outcome.model,
+                result=result,
+                token_usage=outcome.usage.model_dump(mode="json"),
+                duration_ms=outcome.response_time_ms,
+                summary=f"{contract.role.value} completed",
+            )
+        self._store.transition_task(contract.task_id, TaskStatus.COMPLETED)
+        telemetry = self._gateway_telemetry(gateway)
+        fallback_reason = next(
+            (row.failure_type.value for row in telemetry if row.failure_type is not None), None
         )
-        ctx = AgentContext(
-            repo_root=Path(contract.repository.path) if contract.role is Role.REPOSITORY_SCOUT else None,
-            objective=contract.objective,
-            log_text=self._read_allowed_text(log_path, contract) if log_path else None,
-            diff_text=self._read_allowed_text(diff_path, contract) if diff_path else None,
-        )
-        outcome = agent.run(ctx)
         return {
             "ok": True,
             "task_id": contract.task_id,
@@ -148,8 +207,10 @@ class McpToolService:
             "trustworthy": outcome.trustworthy,
             "hallucinated_files": outcome.hallucinated_files,
             "model": outcome.model,
+            "selected_model": selected_model,
+            "fallback_reason": fallback_reason,
             "attempts": outcome.attempts,
-            "result": outcome.result.model_dump(mode="json"),
+            "result": result,
         }
 
     def get_task_status(self, task_id: str) -> dict[str, Any]:
@@ -236,8 +297,49 @@ class McpToolService:
 
     def _build_gateway(self) -> StructuredGateway:
         config = load_config(self._config_dir)
-        model_config = ModelConfig.from_models_yaml(config.models, key="local_default")
-        return OllamaGateway(model_config, audit_log=self._reports_dir / "ollama-audit.jsonl")
+        runtime_settings = Settings()
+        route = model_route_keys(config.models, "local_default")
+        gateways = [
+            OllamaGateway(
+                ModelConfig.from_models_yaml(config.models, key=key).model_copy(
+                    update={"base_url": runtime_settings.ollama_base_url}
+                ),
+                audit_log=self._reports_dir / "ollama-audit.jsonl",
+            )
+            for key in route
+        ]
+        return FallbackGateway(gateways)
+
+    @staticmethod
+    def _gateway_telemetry(gateway: StructuredGateway) -> list[GatewayAttemptTelemetry]:
+        telemetry = getattr(gateway, "attempt_telemetry", [])
+        return list(telemetry) if isinstance(telemetry, list) else []
+
+    def _record_gateway_attempts(
+        self,
+        task_id: str,
+        gateway: StructuredGateway,
+        *,
+        result: dict[str, Any] | None = None,
+    ) -> bool:
+        telemetry = self._gateway_telemetry(gateway)
+        for number, row in enumerate(telemetry, start=1):
+            failure_type = row.failure_type.value if row.failure_type else None
+            self._store.record_attempt(
+                task_id,
+                attempt_number=number,
+                model=row.model,
+                result=result if row.success else None,
+                failure_type=failure_type,
+                token_usage=row.usage.model_dump(mode="json"),
+                duration_ms=row.duration_ms,
+                summary=(
+                    "model completed"
+                    if row.success
+                    else f"model fallback: {failure_type}"
+                ),
+            )
+        return bool(telemetry)
 
     def _read_allowed_text(self, raw_path: str, contract: Any) -> str:
         path = Path(raw_path).resolve()

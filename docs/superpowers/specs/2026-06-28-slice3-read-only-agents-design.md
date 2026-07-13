@@ -20,7 +20,7 @@ practical value before any implementation slice. MVP is three read-only function
 Scope per user decision (option 2): full agent layer + role prompts + structured
 schemas + eval-data recording + `task run-readonly` CLI wiring. Code and mock-based
 tests land now; real-model end-to-end verification happens at the post-Slice-3
-checkpoint after `ollama pull qwen2.5-coder:7b`.
+checkpoint with `qwen3-coder:30b`.
 
 ### Non-negotiable principles applied (CLAUDE.md §2)
 

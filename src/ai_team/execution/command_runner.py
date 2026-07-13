@@ -230,6 +230,7 @@ class CommandRunner:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
+                errors="replace",
                 shell=False,
                 **kwargs,
             )

@@ -17,6 +17,8 @@ from pydantic import BaseModel
 from .server import McpToolService, create_tool_manifest
 
 _DEFAULT_PROTOCOL_VERSION = "2025-06-18"
+_FRAMING_CONTENT_LENGTH = "content-length"
+_FRAMING_NEWLINE = "newline"
 
 
 class McpStdioServer:
@@ -37,12 +39,13 @@ class McpStdioServer:
         in_stream = stdin or sys.stdin.buffer
         out_stream = stdout or sys.stdout.buffer
         while True:
-            message = _read_message(in_stream)
-            if message is None:
+            received = _read_message(in_stream)
+            if received is None:
                 return
+            message, framing = received
             response = self.handle_message(message)
             if response is not None:
-                _write_message(out_stream, response)
+                _write_message(out_stream, response, framing=framing)
 
     def handle_message(self, message: dict[str, Any]) -> dict[str, Any] | None:
         """Handle one JSON-RPC request or notification."""
@@ -151,11 +154,17 @@ def _optional_str(value: Any) -> str | None:
     return text if text else None
 
 
-def _read_message(stream: BinaryIO) -> dict[str, Any] | None:
+def _read_message(stream: BinaryIO) -> tuple[dict[str, Any], str] | None:
     headers: dict[str, str] = {}
     first = stream.readline()
     if first == b"":
         return None
+    stripped = first.strip()
+    if stripped.startswith(b"{"):
+        parsed = json.loads(stripped.decode("utf-8"))
+        if not isinstance(parsed, dict):
+            raise ValueError("expected JSON-RPC object")
+        return parsed, _FRAMING_NEWLINE
     line = first
     while line not in {b"\r\n", b"\n", b""}:
         decoded = line.decode("ascii", errors="replace").strip()
@@ -171,7 +180,12 @@ def _read_message(stream: BinaryIO) -> dict[str, Any] | None:
         # Some simple test clients send one JSON object per line. Accept that
         # form as a convenience without advertising it as the primary transport.
         text = first.decode("utf-8").strip()
-        return json.loads(text) if text else None
+        parsed = json.loads(text) if text else None
+        if parsed is None:
+            return None
+        if not isinstance(parsed, dict):
+            raise ValueError("expected JSON-RPC object")
+        return parsed, _FRAMING_NEWLINE
 
     body = stream.read(int(length_raw))
     if not body:
@@ -179,11 +193,21 @@ def _read_message(stream: BinaryIO) -> dict[str, Any] | None:
     parsed = json.loads(body.decode("utf-8"))
     if not isinstance(parsed, dict):
         raise ValueError("expected JSON-RPC object")
-    return parsed
+    return parsed, _FRAMING_CONTENT_LENGTH
 
 
-def _write_message(stream: BinaryIO, message: dict[str, Any]) -> None:
+def _write_message(
+    stream: BinaryIO,
+    message: dict[str, Any],
+    *,
+    framing: str = _FRAMING_CONTENT_LENGTH,
+) -> None:
     body = json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if framing == _FRAMING_NEWLINE:
+        stream.write(body)
+        stream.write(b"\n")
+        stream.flush()
+        return
     stream.write(f"Content-Length: {len(body)}\r\n\r\n".encode("ascii"))
     stream.write(body)
     stream.flush()

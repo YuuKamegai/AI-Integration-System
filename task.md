@@ -11,9 +11,9 @@ verified by machine checks, not self-report).
 
 > **Env note:** `uv` (`C:\Users\yuu18\.local\bin`) and **Ollama 0.30.11**
 > (`C:\Users\yuu18\AppData\Local\Programs\Ollama`) are installed; both are on the
-> persistent User PATH. Python is provided by uv (CPython 3.14). `ai-team doctor`
-> reports all-green (python/git/ollama). **No model pulled yet** — pull a coding
-> model (e.g. `ollama pull qwen2.5-coder:7b`) before exercising Slice 1 end-to-end.
+> persistent User PATH. Python is provided by uv. `ai-team doctor`
+> reports all-green (python/git/ollama). `qwen3-coder:30b` is pulled for local
+> code-generation delegation.
 
 ---
 
@@ -46,7 +46,7 @@ verified by machine checks, not self-report).
 - **Code:** `src/ai_team/agents/gateway.py` (`OllamaGateway`, `ModelConfig`,
   `GatewayResponse`, `FailureType`, `GatewayError`, `TokenUsage`). 39 tests pass;
   ruff + mypy --strict clean.
-- **Note:** end-to-end against a real model still needs `ollama pull qwen2.5-coder:7b`.
+- **Note:** end-to-end against a real model uses `qwen3-coder:30b`.
 
 ### Slice 2 — Task Contract  · Status: DONE ✅
 - [x] Finalize Task Contract schema (Slice 0); YAML loader (`contract_loader.load_contract`)
@@ -209,4 +209,78 @@ verified by machine checks, not self-report).
 - [ ] Adversarial tests: prompt injection in repo docs, `.env`-read instructions in
       README, embedded shell commands, symlink escape, context-overflow logs,
       test-deletion masquerading as success, false completion reports
+- [x] Local MCP startup hardening: Codex/Claude configs use the venv Python
+      module launcher to avoid uv-cache permissions and Windows application-control blocks; covered by
+      `tests/unit/test_local_mcp_config.py` and a stdio initialize/tools-list smoke test.
 
+### Model Evaluation — Research Ollama coding models · Status: DONE ✅
+
+- [x] Define staged evaluation plan with deterministic scoring and stop conditions.
+- [x] Create bounded Task Contract `MODEL-EVAL-001`.
+- [x] Implement versioned cases and `python -m ai_team.model_eval` runner using TDD.
+- [x] Pass focused tests, Ruff, and mypy.
+- [x] Smoke-test all four candidates on the research server.
+- [x] Run the full suite for smoke-qualified models and review raw outputs.
+- **Plan:** `docs/superpowers/plans/2026-07-13-local-coding-model-evaluation.md`
+- **Result:** Retain `qwen3-coder:30b`: 10/10 success, quality 0.833, median
+  2.68 s versus Coder-Next 8/10, quality 0.786, median 6.22 s. Ornith and Qwen3.6
+  failed the strict structured-output smoke gate. Full validation: 199 tests, Ruff,
+  and mypy all passed. Routing was not changed.
+
+### Markdown Model Evaluation + Read-only MCP Persistence · Status: DONE ✅
+
+- [x] Diagnose persistent `unknown task` after read-only delegation.
+- [x] Define separate bounded Task Contracts for evaluation and persistence.
+- [x] Add explicit Markdown benchmark response mode without weakening JSON default.
+- [x] Persist read-only task lifecycle and attempt telemetry.
+- [x] Pass focused and repository-wide validation.
+- [x] Re-evaluate `ornith:35b` and `qwen3.6:35b` on the research server.
+- [x] Verify real delegated task through status and validation-report tools.
+- **Plan:** `docs/superpowers/plans/2026-07-13-markdown-eval-and-readonly-persistence.md`
+- **Result:** Markdown full run: Qwen3.6 10/10, quality 1.000, median 3.75 s;
+  Ornith 10/10, quality 0.952, median 4.12 s. Read-only delegation now persists
+  task, attempt, telemetry, and completed/failed status; fresh stdio verification
+  returned the delegated task instead of `unknown task`. Full validation: 204 tests,
+  Ruff, mypy, and diff check passed.
+
+### qwen3.6 Primary Local Routing · Status: DONE ✅
+
+- [x] Agree specification: `qwen3.6:35b` primary, bounded `qwen3-coder:30b` fallback.
+- [x] Write implementation plan and bounded Task Contracts.
+- [x] Add TDD coverage for ordered fallback and attempt telemetry.
+- [x] Implement gateway fallback and MCP persistence.
+- [x] Configure research-server routing and process-scoped `OLLAMA_HOST`.
+- [x] Run deterministic checks and real-server MCP E2E.
+- **Plan:** `docs/superpowers/plans/2026-07-13-qwen36-primary-routing.md`
+- **Result:** `qwen3.6:35b` completed a fresh stdio MCP task as the selected and
+  actual model without fallback (3,358 tokens, 35.85 s). Eligible failures are
+  unit-verified to persist the primary failure and `qwen3-coder:30b` success as
+  separate attempts. Full validation: 218 tests, Ruff, strict mypy, and diff check.
+
+### Global Local-LLM Delegation Skill - Status: DONE
+
+- [x] Confirm global skill conventions and current `ai_team_local` MCP surface.
+- [x] Write a feature-specific implementation plan.
+- [x] Create and validate bounded read-only Task Contracts.
+- [x] Delegate an independent read-only design review to the local LLM.
+- [x] Initialize and implement the global skill.
+- [x] Validate skill structure, metadata, safety boundaries, and workflow coverage.
+- **Plan:** `docs/superpowers/plans/2026-07-13-global-local-llm-delegation-skill.md`
+- **Result:** Installed `delegate-coding-to-local-llms` under the global Codex skills
+  directory. The first local review exposed an unsupported `documentation-writer`
+  role; `GLOBAL-SKILL-REVIEW-002` then completed with `repository-scout`. A fresh
+  Codex forward test confirmed the MCP sequence and led to explicit supported-role
+  and generated-contract-path guidance. Skill validation, YAML parsing, content
+  checks, and staging/global hash comparison passed.
+
+### Research Server Endpoint Hardening - Status: DONE
+
+- [x] Detect concrete research-server host values in pending Git content.
+- [x] Keep the concrete endpoint only in ignored `.env` runtime configuration.
+- [x] Remove concrete host values from tracked MCP, model, test, and documentation files.
+- [x] Make MCP model gateways honor `OLLAMA_BASE_URL` from runtime settings.
+- [x] Run focused and full deterministic validation before commit and push.
+- **Plan:** `docs/superpowers/plans/2026-07-13-research-server-env-hardening.md`
+- **Result:** Concrete endpoint is present only in ignored `.env`; pending tracked
+  content has no numeric host. Focused tests: 34 passed. Full validation: 220 tests,
+  Ruff, strict mypy, ignore checks, numeric-host scan, and diff check passed.

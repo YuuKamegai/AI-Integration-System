@@ -3,12 +3,10 @@
 # lets Codex CLI/Desktop discover the local ai-team MCP tools from this checkout.
 
 [mcp_servers.ai_team_local]
-command = "uv"
+command = 'C:\Users\yuu18\AI-Integration-System\.venv\Scripts\python.exe'
 args = [
-  "--directory",
-  'C:\Users\yuu18\ai-agent-integration',
-  "run",
-  "ai-team",
+  "-m",
+  "ai_team.cli",
   "mcp",
   "serve",
   "--config-dir",
@@ -20,19 +18,19 @@ args = [
   "--db",
   ".ai-team/ai_team.db",
 ]
-cwd = 'C:\Users\yuu18\ai-agent-integration'
+cwd = 'C:\Users\yuu18\AI-Integration-System'
 startup_timeout_sec = 30
 tool_timeout_sec = 900
 default_tools_approval_mode = "prompt"
 
 [mcp_servers.ai_team_local.tools.get_task_status]
-approval_mode = "auto"
+approval_mode = "approve"
 
 [mcp_servers.ai_team_local.tools.get_validation_report]
-approval_mode = "auto"
+approval_mode = "approve"
 
 [mcp_servers.ai_team_local.tools.delegate_local_readonly]
-approval_mode = "auto"
+approval_mode = "approve"
 
 [mcp_servers.ai_team_local.tools.delegate_local_implementation]
 approval_mode = "prompt"

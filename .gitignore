@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+.claude/settings.local.json
+.claude/settings.local.json
 
 # Runtime state (keep dir structure via .gitkeep, ignore contents)
 .worktrees/
@@ -10,6 +12,7 @@
 .ai-team/failed-attempts/*
 .ai-team/checkpoints/*
 .ai-team/task-contracts/*
+.ai-team/runtime-tmp/
 !.ai-team/**/.gitkeep
 
 # Python

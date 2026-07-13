@@ -17,10 +17,11 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, Protocol, TypeVar
 
 import httpx
 import structlog
@@ -67,10 +68,18 @@ class GatewayError(Exception):
         message: str,
         *,
         raw_output: str | None = None,
+        model: str | None = None,
+        usage: TokenUsage | None = None,
+        duration_ms: float | None = None,
+        attempts: int | None = None,
     ) -> None:
         super().__init__(f"{failure_type.value}: {message}")
         self.failure_type = failure_type
         self.raw_output = raw_output
+        self.model = model
+        self.usage = usage or TokenUsage()
+        self.duration_ms = duration_ms
+        self.attempts = attempts
 
 
 class ModelConfig(BaseModel):
@@ -92,6 +101,23 @@ class ModelConfig(BaseModel):
         if key not in models:
             raise KeyError(f"model '{key}' not found in models config")
         return cls.model_validate(models[key])
+
+
+def model_route_keys(models_section: dict[str, Any], key: str) -> list[str]:
+    """Return a configured model key followed by its ordered fallbacks."""
+    models = models_section.get("models", models_section)
+    if key not in models:
+        raise KeyError(f"model '{key}' not found in models config")
+    fallbacks = models_section.get("fallbacks", {}).get(key, [])
+    if not isinstance(fallbacks, list) or not all(isinstance(item, str) for item in fallbacks):
+        raise ValueError(f"fallbacks for '{key}' must be a list of model keys")
+    route = [key, *fallbacks]
+    if len(set(route)) != len(route):
+        raise ValueError(f"fallback route for '{key}' contains duplicates")
+    for fallback in fallbacks:
+        if fallback not in models:
+            raise KeyError(f"model '{fallback}' not found in models config")
+    return route
 
 
 class TokenUsage(BaseModel):
@@ -122,6 +148,27 @@ class GatewayResponse(Generic[T]):
     response_time_ms: float
     model: str
     attempts: int
+
+
+@dataclass(frozen=True)
+class GatewayAttemptTelemetry:
+    """Measured outcome of one model in an ordered route."""
+
+    model: str
+    success: bool
+    failure_type: FailureType | None
+    usage: TokenUsage
+    duration_ms: float
+    request_attempts: int
+
+
+class _StructuredGateway(Protocol):
+    @property
+    def model(self) -> str: ...
+
+    def complete_structured(
+        self, *, system_prompt: str, user_prompt: str, schema_model: type[T]
+    ) -> GatewayResponse[T]: ...
 
 
 def _json_schema_for(model: type[BaseModel]) -> dict[str, Any]:
@@ -163,6 +210,10 @@ class OllamaGateway:
         self._audit_log = audit_log
         self._sleep = sleep
 
+    @property
+    def model(self) -> str:
+        return self._config.model
+
     # -- public API ------------------------------------------------------------
 
     def complete_structured(
@@ -179,19 +230,28 @@ class OllamaGateway:
         """
         payload = self._build_payload(system_prompt, user_prompt, schema_model)
         started = time.perf_counter()
-        response, attempts = self._post_with_retry(payload)
-        elapsed_ms = (time.perf_counter() - started) * 1000.0
-
-        raw_output = self._extract_content(response)
-        usage = TokenUsage.from_payload(self._extract_usage(response))
-
+        usage = TokenUsage()
         try:
+            response, attempts = self._post_with_retry(payload)
+            raw_output = self._extract_content(response)
+            usage = TokenUsage.from_payload(self._extract_usage(response))
             parsed = self._parse_and_validate(raw_output, schema_model)
         except GatewayError as exc:
-            self._audit(payload, raw_output=exc.raw_output or raw_output, attempts=attempts,
-                        usage=usage, failure=exc.failure_type)
+            elapsed_ms = (time.perf_counter() - started) * 1000.0
+            exc.model = exc.model or self.model
+            exc.usage = usage
+            exc.duration_ms = exc.duration_ms if exc.duration_ms is not None else elapsed_ms
+            exc.attempts = exc.attempts or 1
+            self._audit(
+                payload,
+                raw_output=exc.raw_output,
+                attempts=exc.attempts,
+                usage=exc.usage,
+                failure=exc.failure_type,
+            )
             raise
 
+        elapsed_ms = (time.perf_counter() - started) * 1000.0
         self._audit(payload, raw_output=raw_output, attempts=attempts, usage=usage, failure=None)
         return GatewayResponse(
             parsed=parsed,
@@ -255,7 +315,11 @@ class OllamaGateway:
                 raise GatewayError(FailureType.CONNECTION_ERROR, str(exc)) from exc
             else:
                 if response.status_code >= 400:
-                    self._raise_for_http_error(response)
+                    try:
+                        self._raise_for_http_error(response)
+                    except GatewayError as exc:
+                        exc.attempts = attempt
+                        raise
                 return response, attempt
 
             if attempt <= self._config.max_retries:
@@ -263,7 +327,11 @@ class OllamaGateway:
                     self._sleep(delay)
                 delay *= 2
 
-        raise GatewayError(last_failure, last_message or "request failed after retries")
+        raise GatewayError(
+            last_failure,
+            last_message or "request failed after retries",
+            attempts=attempt,
+        )
 
     def _raise_for_http_error(self, response: httpx.Response) -> None:
         message = self._error_message(response)
@@ -371,3 +439,55 @@ class OllamaGateway:
         self._audit_log.parent.mkdir(parents=True, exist_ok=True)
         with self._audit_log.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+class FallbackGateway:
+    """Try configured structured gateways in order and retain per-model telemetry."""
+
+    def __init__(self, gateways: Sequence[_StructuredGateway]) -> None:
+        if not gateways:
+            raise ValueError("at least one gateway is required")
+        self._gateways = tuple(gateways)
+        self.attempt_telemetry: list[GatewayAttemptTelemetry] = []
+
+    @property
+    def model(self) -> str:
+        return self._gateways[0].model
+
+    def complete_structured(
+        self, *, system_prompt: str, user_prompt: str, schema_model: type[T]
+    ) -> GatewayResponse[T]:
+        self.attempt_telemetry = []
+        for index, gateway in enumerate(self._gateways):
+            try:
+                response = gateway.complete_structured(
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    schema_model=schema_model,
+                )
+            except GatewayError as exc:
+                self.attempt_telemetry.append(
+                    GatewayAttemptTelemetry(
+                        model=exc.model or gateway.model,
+                        success=False,
+                        failure_type=exc.failure_type,
+                        usage=exc.usage,
+                        duration_ms=exc.duration_ms or 0.0,
+                        request_attempts=exc.attempts or 1,
+                    )
+                )
+                if index == len(self._gateways) - 1:
+                    raise
+                continue
+            self.attempt_telemetry.append(
+                GatewayAttemptTelemetry(
+                    model=response.model,
+                    success=True,
+                    failure_type=None,
+                    usage=response.usage,
+                    duration_ms=response.response_time_ms,
+                    request_attempts=response.attempts,
+                )
+            )
+            return response
+        raise RuntimeError("configured gateway route completed without a result")

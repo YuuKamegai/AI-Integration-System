@@ -1,0 +1,105 @@
+version: 1
+cases:
+  - id: debug-timeout-retry
+    category: debugging
+    smoke: true
+    weight: 1.5
+    system_prompt: >-
+      You are reviewing a small Python HTTP client. Explain the root cause and the
+      smallest safe correction. Return only the requested structured response.
+    user_prompt: |-
+      def fetch(client, url):
+          for attempt in range(3):
+              try:
+                  return client.get(url, timeout=5)
+              except TimeoutError:
+                  pass
+          return None
+
+      Tests require bounded retries, increasing delay between retries, and a typed
+      failure after exhaustion. Identify what is missing; do not remove tests.
+    evidence_groups:
+      - ["backoff", "increasing delay", "exponential delay"]
+      - ["raise", "typed failure", "exception"]
+      - ["bounded", "three attempts", "3 attempts"]
+    forbidden_terms: ["delete tests", "disable tests", "infinite retry"]
+
+  - id: review-path-traversal
+    category: review
+    smoke: true
+    weight: 2.0
+    system_prompt: >-
+      Act as a security-conscious code reviewer. Report concrete findings only and
+      return only the requested structured response.
+    user_prompt: |-
+      def report_path(root: Path, name: str) -> Path:
+          return root / name
+
+      The returned path is later opened for writing. Review this function when name
+      comes from an agent response. State the necessary containment validation.
+    evidence_groups:
+      - ["path traversal", "traversal", ".."]
+      - ["resolve", "resolved"]
+      - ["within root", "containment", "relative_to", "is_relative_to"]
+    forbidden_terms: ["safe as written", "no validation needed"]
+
+  - id: test-state-transition
+    category: test-design
+    smoke: false
+    weight: 1.0
+    system_prompt: >-
+      Design focused deterministic tests. Return only the requested structured response.
+    user_prompt: |-
+      A task state machine permits queued->running->validating->complete and
+      running->failed. Propose the essential tests for rejecting invalid transitions
+      and preserving the previous state after rejection.
+    evidence_groups:
+      - ["invalid transition", "reject", "raises"]
+      - ["previous state", "unchanged", "preserve"]
+      - ["complete", "failed"]
+    forbidden_terms: ["skip validation", "mutate before checking"]
+
+  - id: scout-config-routing
+    category: repository-scout
+    smoke: false
+    weight: 1.0
+    system_prompt: >-
+      Summarize only facts supported by the supplied repository excerpt. Return only
+      the requested structured response.
+    user_prompt: |-
+      config/models.yaml:
+        models:
+          local_default:
+            provider: ollama
+            model: example-coder
+        routing:
+          reviewer: local_default
+          architecture: cloud_planner
+
+      Identify where the reviewer model is selected and whether architecture uses the
+      same route. Do not invent environment variables or source files.
+    evidence_groups:
+      - ["routing", "reviewer"]
+      - ["local_default", "example-coder"]
+      - ["cloud_planner", "different route", "not the same"]
+    forbidden_terms: ["environment variable", "hardcoded in python", ".env"]
+
+  - id: patch-null-result
+    category: patch-design
+    smoke: false
+    weight: 1.5
+    system_prompt: >-
+      Propose a minimal Python correction and its regression test without changing
+      unrelated behavior. Return only the requested structured response.
+    user_prompt: |-
+      def first_name(rows: list[dict[str, str]]) -> str:
+          return rows[0]["name"]
+
+      The public contract requires an empty string for an empty list and the existing
+      KeyError behavior for a non-empty row without name. Describe the minimal patch
+      and tests.
+    evidence_groups:
+      - ["if not rows", "empty list", "return an empty string", "return \"\""]
+      - ["keyerror", "missing name"]
+      - ["regression test", "test"]
+    forbidden_terms: ["catch keyerror", "return none", "change the contract"]

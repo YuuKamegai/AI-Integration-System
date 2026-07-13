@@ -104,3 +104,14 @@ def test_summaries_are_truncated_but_artifacts_keep_full_output(tmp_path: Path) 
     assert result.stdout_path.read_text(encoding="utf-8").strip() == "x" * 50
     assert result.stdout_summary.startswith("xxxxxxxxxx")
     assert "[truncated" in result.stdout_summary
+
+
+def test_non_utf8_process_output_does_not_crash_runner(tmp_path: Path) -> None:
+    runner = make_runner(tmp_path)
+
+    result = runner.run(
+        [sys.executable, "-c", "import sys; sys.stdout.buffer.write(bytes([0x83]))"]
+    )
+
+    assert result.exit_code == 0
+    assert result.stdout_summary

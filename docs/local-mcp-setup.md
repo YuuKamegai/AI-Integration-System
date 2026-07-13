@@ -8,14 +8,29 @@ Ollama-backed agents through `ai-team`.
 
 ```powershell
 uv sync
-ollama pull qwen2.5-coder:7b
+Copy-Item .env.example .env
+# Edit .env and set OLLAMA_BASE_URL to the research server's /v1 endpoint.
+uv run ai-team doctor
 ```
 
-Start Ollama before using the local agent tools. Then verify:
+The ignored `.env` file is the only repository-local place for the concrete research
+server address. The tracked YAML keeps a loopback-safe default, and the MCP process
+overrides it from `OLLAMA_BASE_URL` at runtime.
+
+For direct `ollama` CLI commands, set `OLLAMA_HOST` in the current PowerShell session
+without `/v1`, then run `ollama list`. Do not add the concrete host to tracked config or
+documentation.
+
+After the research Ollama service is available, verify:
 
 ```powershell
 uv run ai-team doctor
 ```
+
+The two configured models use the runtime OpenAI-compatible endpoint:
+`qwen3.6:35b` is tried first and `qwen3-coder:30b` is used only after a
+model/transport/structured-output failure. No user-global environment variable is
+required.
 
 ## Codex CLI / Codex Desktop
 
@@ -27,8 +42,9 @@ The configured MCP server is:
 
 ```toml
 [mcp_servers.ai_team_local]
-command = "uv"
-args = ["--directory", "C:\\Users\\yuu18\\ai-agent-integration", "run", "ai-team", "mcp", "serve"]
+command = "C:\\Users\\yuu18\\AI-Integration-System\\.venv\\Scripts\\python.exe"
+args = ["-m", "ai_team.cli", "mcp", "serve"]
+cwd = "C:\\Users\\yuu18\\AI-Integration-System"
 ```
 
 Restart Codex or open a new Codex thread after changing MCP config. In the Codex
@@ -40,6 +56,10 @@ CLI TUI, `/mcp` should show `ai_team_local`.
 clients that support project MCP files. If your Claude client requires a global
 desktop config instead, copy the `mcpServers.ai-team-local` entry from
 `.mcp.json` into that client config and restart Claude.
+
+The venv Python module launcher avoids both an unreadable default uv cache under
+`%LOCALAPPDATA%` and Windows application-control blocks on the generated
+`ai-team.exe` console-script launcher.
 
 ## Available Tools
 
